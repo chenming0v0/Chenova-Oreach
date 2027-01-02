@@ -20,14 +20,15 @@ use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
     net::{IpAddr, SocketAddr},
+    path::PathBuf,
     sync::{atomic::Ordering, Arc, Mutex, Weak},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const READ_TIMEOUT: Duration = Duration::from_secs(3);
 const DIAL_TIMEOUT_MS: u32 = 4000;
 const LIFETIME: Duration = Duration::from_secs(300);
-const OFFLINE_GRACE: Duration = Duration::from_secs(30);
+const PERSIST_VERSION: u32 = 1;
 
 fn retry_delay(attempts: u32) -> Duration {
     let secs = match attempts {
@@ -39,9 +40,54 @@ fn retry_delay(attempts: u32) -> Duration {
     Duration::from_secs(secs)
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+struct PersistedEntry {
+    peer_id: String,
+    addresses: Vec<String>,
+    device_id: String,
+    verified_at_unix: u64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct PersistedBindings {
+    version: u32,
+    self_ts_id: String,
+    profiles: Vec<String>,
+    entries: Vec<PersistedEntry>,
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn load_persisted(path: &std::path::Path) -> Option<PersistedBindings> {
+    let bytes = std::fs::read(path).ok()?;
+    let data: PersistedBindings = serde_json::from_slice(&bytes).ok()?;
+    (data.version == PERSIST_VERSION).then_some(data)
+}
+
+fn save_persisted(path: &std::path::Path, data: &PersistedBindings) {
+    let Ok(bytes) = serde_json::to_vec(data) else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, bytes).is_ok() {
+        if std::fs::rename(&tmp, path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+}
+
 pub(crate) struct Bindings {
     device: ornova::Identity,
     control: Weak<ControlPlane>,
+    path: Option<PathBuf>,
     cache: Mutex<Cache>,
 }
 
@@ -57,6 +103,7 @@ struct Scope {
 struct Cache {
     scope: Option<Scope>,
     entries: HashMap<String, Entry>,
+    persisted: Option<PersistedBindings>,
 }
 
 struct Entry {
@@ -89,10 +136,57 @@ impl Entry {
 }
 
 impl Cache {
-    fn select(&mut self, scope: &Scope) {
+    fn select(&mut self, scope: &Scope, now: Instant) {
         if self.scope.as_ref() != Some(scope) {
             self.entries.clear();
             self.scope = Some(scope.clone());
+            if let Some(disk) = self.persisted.as_ref() {
+                if disk.self_ts_id == scope.node && disk.profiles == scope.profiles {
+                    for item in &disk.entries {
+                        if item.peer_id.is_empty()
+                            || item.peer_id == scope.node
+                            || item.addresses.is_empty()
+                            || item.device_id.is_empty()
+                        {
+                            continue;
+                        }
+                        self.entries.insert(
+                            item.peer_id.clone(),
+                            Entry {
+                                addresses: item.addresses.clone(),
+                                device: Some(item.device_id.clone()),
+                                expires: now + LIFETIME,
+                                retry: now,
+                                attempts: 0,
+                                online: false,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    fn snapshot_persisted(&self, scope: &Scope) -> PersistedBindings {
+        let mut entries: Vec<PersistedEntry> = self
+            .entries
+            .iter()
+            .filter_map(|(peer_id, entry)| {
+                let device_id = entry.device.clone()?;
+                Some(PersistedEntry {
+                    peer_id: peer_id.clone(),
+                    addresses: entry.addresses.clone(),
+                    device_id,
+                    verified_at_unix: unix_now(),
+                })
+            })
+            .collect();
+        entries.sort_by(|a, b| a.peer_id.cmp(&b.peer_id));
+        PersistedBindings {
+            version: PERSIST_VERSION,
+            self_ts_id: scope.node.clone(),
+            profiles: scope.profiles.clone(),
+            entries,
         }
     }
 
@@ -104,7 +198,7 @@ impl Cache {
         value: &mut Value,
         now: Instant,
     ) -> Vec<String> {
-        self.select(scope);
+        self.select(scope, now);
         let mut requests = Vec::new();
         let mut seen = HashSet::new();
         let duplicates: HashSet<_> = state
@@ -132,11 +226,11 @@ impl Cache {
             }
             if entry.online != peer.online {
                 entry.online = peer.online;
-                entry.expires = entry.expires.min(now + OFFLINE_GRACE);
                 entry.retry = now;
                 entry.attempts = 0;
             }
-            if now >= entry.expires {
+            // 在线节点过期后失效以便重新核实；离线节点保留已验证身份避免重启或离线后拆卡。
+            if peer.online && now >= entry.expires {
                 entry.device = None;
             }
             if let (Some(id), Some(row)) = (
@@ -182,16 +276,24 @@ impl crate::Engine {
 }
 
 impl Bindings {
-    pub(crate) fn new(owner: &crate::Engine) -> Self {
+    pub(crate) fn new(owner: &crate::Engine, path: Option<PathBuf>) -> Self {
+        let persisted = path.as_deref().and_then(load_persisted);
         Self {
             device: owner.identity.clone(),
             control: Arc::downgrade(&owner.control),
-            cache: Mutex::default(),
+            path,
+            cache: Mutex::new(Cache {
+                persisted,
+                ..Cache::default()
+            }),
         }
     }
 
     pub(crate) fn clear(&self) {
         *lock(&self.cache) = Cache::default();
+        if let Some(path) = self.path.as_deref() {
+            let _ = std::fs::remove_file(path);
+        }
     }
 
     pub(crate) fn reset_backoff(&self) {
@@ -286,11 +388,17 @@ impl Bindings {
         }
         let peer = remote_peer(&state, &identity.peer_id)?;
         let mut cache = lock(&self.cache);
-        cache.select(scope);
         let now = Instant::now();
+        cache.select(scope, now);
         let mut entry = Entry::new(peer, now);
         entry.confirmed(device_id, now);
         cache.entries.insert(peer.id.clone(), entry);
+        let disk = cache.snapshot_persisted(scope);
+        cache.persisted = Some(disk.clone());
+        drop(cache);
+        if let Some(path) = self.path.as_deref() {
+            save_persisted(path, &disk);
+        }
         Ok(())
     }
 }

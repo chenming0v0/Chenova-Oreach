@@ -123,8 +123,10 @@ class ConnectionStore(private val engine: EnginePort, private val scope: Corouti
         val ticket = generation
         try {
             val status = connectionStatus()
-            if (ticket == generation && mutable.value.phase == LinkPhase.Connecting && status.text("status") == "awaiting_approval") {
-                mutable.value = mutable.value.copy(activity = "正在与设备建立加密连接", controlSessionId = status.text("control_session_id"))
+            val rawStatus = status.text("status")
+            val activity = connectingActivity(rawStatus)
+            if (ticket == generation && mutable.value.phase == LinkPhase.Connecting && activity != null) {
+                mutable.value = mutable.value.copy(activity = activity, controlSessionId = status.text("control_session_id"))
             }
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (_: Exception) { /* 连接请求负责报告最终错误。 */ }

@@ -306,7 +306,7 @@ private fun DesktopSidebar(model: DesktopModel, width: Dp) {
             scrollBounds = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat()))
         }.verticalScroll(rememberScrollState())) {
             SideSection(model, "devices", "devices", "我的设备", guideId = GuideTargetIds.SHELL_DEVICES) {
-                model.visibleDevices().filterNot { it.local }.forEach { d ->
+                model.visibleDevices().filterNot { it.local }.sortedByDescending { it.online }.forEach { d ->
                     SideDevice(model, d, anchor(DesktopView.Device(d.id)))
                 }
                 SideItem(
@@ -340,8 +340,7 @@ private fun DesktopSidebar(model: DesktopModel, width: Dp) {
                             else DTxt(when {
                                 model.identities().isEmpty() -> "未登录"
                                 model.snapshot.connection.routesBusy -> "查询中"
-                                model.snapshot.connection.selectedDevice != null -> "暂无线路"
-                                else -> "待选设备"
+                                else -> "已登录"
                             }, color = c.onSurface2, size = 12.5.sp, maxLines = 1)
                         },
                     )
@@ -441,10 +440,13 @@ private fun SideDevice(model: DesktopModel, d: DesktopDevice, modifier: Modifier
             Spacer(Modifier.width(8.dp))
             Box(Modifier.graphicsLayer { scaleX = scale; scaleY = scale }) { OsSquare(d.os, d.online, 20.dp) }
             Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                DTxt(d.name, size = 14.5.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                DeviceTags(model, d, showSession = model.isMineControlled(d))
-            }
+            DTxt(
+                d.name,
+                modifier = Modifier.weight(1f),
+                size = 14.5.sp,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
         }
     }
 }

@@ -47,14 +47,25 @@ fun UiSnapshot.projectDevices(): List<UiDevice> = buildList {
                 false, "ts", local = true, sourceKeys = localSourceKeys()))
         }
     }
-    if (tailscale.loggedIn) tailscale.peers.groupBy { it.id }.values.forEach { matches ->
-        // 与引擎一致，排除身份不唯一或回指本机的节点。TS 节点 ID 与账号设备 ID 属于不同命名空间。
-        val peer = matches.singleOrNull() ?: return@forEach
-        val saved = SavedDevice(peer.id, peer.name, TAILSCALE_IDENTITY)
-        if (isLocalDevice(saved)) return@forEach
-        // 同一 TS 账号只允许尝试握手，快照不证明远端应用已就绪，也未提供其系统类型。
-        val accepting = if (peer.sameAccount == true && tailscale.hasNodeIdentity(peer)) null else false
-        add(UiDevice(saved.trustKey, saved, "unknown", tailscale.ready && peer.online, accepting, "ts"))
+    if (tailscale.loggedIn) {
+        val activeSessionPeers = setOfNotNull(
+            connection.peerDeviceId,
+            connection.selectedDevice?.id,
+            connection.tailnetSession?.peerId,
+            media.authorization?.peerDeviceId,
+            pendingConnection?.device?.id,
+        )
+        tailscale.peers.groupBy { it.id }.values.forEach { matches ->
+            // 与引擎一致，排除身份不唯一或回指本机的节点。TS 节点 ID 与账号设备 ID 属于不同命名空间。
+            val peer = matches.singleOrNull() ?: return@forEach
+            val saved = SavedDevice(peer.id, peer.name, TAILSCALE_IDENTITY)
+            if (isLocalDevice(saved)) return@forEach
+            // 隐藏未绑定且离线的 TS 幽灵节点；在线未绑定节点和已绑定离线节点继续保留。
+            if (!peer.online && tailscale.verifiedDeviceId(peer) == null && peer.id !in activeSessionPeers) return@forEach
+            // 同一 TS 账号只允许尝试握手，快照不证明远端应用已就绪，也未提供其系统类型。
+            val accepting = if (peer.sameAccount == true && tailscale.hasNodeIdentity(peer)) null else false
+            add(UiDevice(saved.trustKey, saved, "unknown", tailscale.ready && peer.online, accepting, "ts"))
+        }
     }
 }
 

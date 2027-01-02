@@ -98,12 +98,23 @@ fn listener_matches_ip(local_address: &str, current_ip: Option<&str>) -> bool {
         .is_some_and(|addr| addr.ip() == current_ip)
 }
 
+fn listener_status(identity_only: bool, address: Option<String>) -> Value {
+    let identity_listening = address.is_some();
+    json!({
+        "source": "tailscale",
+        "listening": !identity_only && identity_listening,
+        "identity_listening": identity_listening,
+        "address": address,
+    })
+}
+
 struct ListenerOwner {
     listener: oreach_tunnel::Listener,
     stream_listener: Option<oreach_tunnel::Listener>,
     runtime: Arc<Runtime>,
     generation: u64,
     same_account_only: bool,
+    identity_only: bool,
     stopped: Arc<AtomicBool>,
 }
 #[derive(Default)]
@@ -185,9 +196,13 @@ impl Service {
         self: &Arc<Self>,
         runtime: Arc<Runtime>,
         port: u16,
-        manager: MediaManager,
+        manager: Option<MediaManager>,
         same_account_only: bool,
+        identity_only: bool,
     ) -> Result<Value> {
+        if !identity_only && manager.is_none() {
+            return Err(Error::unavailable());
+        }
         let _gate = self
             .gate
             .try_lock()
@@ -207,11 +222,13 @@ impl Service {
                 && Arc::ptr_eq(&owner.runtime, &runtime)
                 && owner.generation == generation
                 && owner.same_account_only == same_account_only
+                && owner.identity_only == identity_only
                 && listener_matches_ip(&owner.listener.local_address, Some(ip))
             {
-                return Ok(
-                    json!({"source":"tailscale","listening":true,"address":owner.listener.local_address}),
-                );
+                return Ok(listener_status(
+                    owner.identity_only,
+                    Some(owner.listener.local_address.clone()),
+                ));
             }
             owner.stopped.store(true, Ordering::Release);
             let _ = owner.listener.close();
@@ -223,7 +240,7 @@ impl Service {
             .node
             .listen_tcp(Some(ip), port, 250)
             .map_err(super::wire::error)?;
-        let stream_listener = if port == DEFAULT_PORT {
+        let stream_listener = if port == DEFAULT_PORT && !identity_only {
             match runtime
                 .node
                 .listen_tcp(Some(ip), super::bootstrap::STREAM_PORT, 250)
@@ -364,10 +381,11 @@ impl Service {
             runtime,
             generation,
             same_account_only,
+            identity_only,
             stopped,
         });
         Ok(
-            json!({"source":"tailscale","listening":true,"address":address,"protocol":"oreach-tailnet-media/1"}),
+            json!({"source":"tailscale","listening":!identity_only,"identity_listening":true,"address":address,"protocol":"oreach-tailnet-media/1"}),
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -433,16 +451,30 @@ impl Service {
                         && !owner.stopped.load(Ordering::Acquire)
                         && owner.runtime.generation.load(Ordering::Acquire) == owner.generation
                 })
-                .map(|owner| (owner.listener.local_address.clone(), owner.runtime.clone()))
+                .map(|owner| {
+                    (
+                        owner.listener.local_address.clone(),
+                        owner.runtime.clone(),
+                        owner.identity_only,
+                    )
+                })
         };
-        let address = candidate.and_then(|(local_address, runtime)| {
-            let state = runtime.snapshot().ok()?;
-            (state.logged_in
-                && listener_matches_ip(&local_address, select_tailnet_ip(&state.local_addresses)))
-            .then_some(local_address)
-        });
-        json!({"source":"tailscale", "listening":address.is_some(), "address":address,
-            "sessions":entries.iter().map(|e| e.view()).collect::<Vec<_>>()})
+        let (identity_only, address) = match candidate {
+            Some((local_address, runtime, identity_only)) => {
+                let active = runtime.snapshot().ok().is_some_and(|state| {
+                    state.logged_in
+                        && listener_matches_ip(
+                            &local_address,
+                            select_tailnet_ip(&state.local_addresses),
+                        )
+                });
+                (identity_only, active.then_some(local_address))
+            }
+            None => (false, None),
+        };
+        let mut view = listener_status(identity_only, address);
+        view["sessions"] = json!(entries.iter().map(|e| e.view()).collect::<Vec<_>>());
+        view
     }
     pub(crate) fn cancel_all(&self) {
         let entries: Vec<_> = lock(&self.entries).values().cloned().collect();
@@ -599,5 +631,22 @@ mod tests {
 
         assert!(!listener_matches_ip("100.64.0.1:46980", None));
         assert!(!listener_matches_ip("invalid", Some("100.64.0.1")));
+    }
+
+    #[test]
+    fn identity_only_listener_status_does_not_report_media_listening() {
+        let identity = listener_status(true, Some("100.64.0.1:46980".into()));
+        assert_eq!(identity["listening"], false);
+        assert_eq!(identity["identity_listening"], true);
+        assert_eq!(identity["address"], "100.64.0.1:46980");
+
+        let full = listener_status(false, Some("100.64.0.1:46980".into()));
+        assert_eq!(full["listening"], true);
+        assert_eq!(full["identity_listening"], true);
+
+        let stopped = listener_status(true, None);
+        assert_eq!(stopped["listening"], false);
+        assert_eq!(stopped["identity_listening"], false);
+        assert!(stopped["address"].is_null());
     }
 }

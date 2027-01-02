@@ -82,9 +82,82 @@ fn cached_mapping_survives_rename_and_a_short_offline_interval_but_does_not_gran
     assert!(remote_peer(&state, "server").is_err());
     let mut value = serde_json::to_value(&state).unwrap();
     assert!(cache
-        .project(&scope, &state, &mut value, now + OFFLINE_GRACE)
+        .project(&scope, &state, &mut value, now + Duration::from_secs(3600))
         .is_empty());
-    assert!(value["peers"][0]["ornova_device_id"].is_null());
+    assert_eq!(value["peers"][0]["ornova_device_id"], device);
+    // 恢复在线后立即重新发起核实。
+    state.peers[0].online = true;
+    let mut online_value = serde_json::to_value(&state).unwrap();
+    assert_eq!(
+        cache.project(
+            &scope,
+            &state,
+            &mut online_value,
+            now + Duration::from_secs(3601)
+        ),
+        ["server"]
+    );
+}
+
+#[test]
+fn persisted_bindings_round_trip_and_reject_mismatched_scope() {
+    let dir = std::env::temp_dir().join(format!("oreach-bindings-test-{}", random_id().unwrap()));
+    let path = dir.join("oreach_tailnet_bindings.json");
+    let scope = scope();
+    let mut state = snapshot();
+    let now = Instant::now();
+    let device = "cd".repeat(32);
+
+    let mut cache = Cache::default();
+    let mut value = serde_json::to_value(&state).unwrap();
+    assert_eq!(cache.project(&scope, &state, &mut value, now), ["server"]);
+    cache
+        .entries
+        .get_mut("server")
+        .unwrap()
+        .confirmed(device.clone(), now);
+    save_persisted(&path, &cache.snapshot_persisted(&scope));
+
+    // 同 scope 加载后离线保留绑定，上线后仍立即重新核实。
+    let mut restored = Cache {
+        persisted: load_persisted(&path),
+        ..Cache::default()
+    };
+    state.peers[0].online = false;
+    let mut offline = serde_json::to_value(&state).unwrap();
+    assert!(restored
+        .project(&scope, &state, &mut offline, now)
+        .is_empty());
+    assert_eq!(offline["peers"][0]["ornova_device_id"], device);
+    state.peers[0].online = true;
+    let mut online = serde_json::to_value(&state).unwrap();
+    assert_eq!(
+        restored.project(&scope, &state, &mut online, now),
+        ["server"]
+    );
+
+    // 不同 self_ts_id 或 profiles 拒绝复用磁盘绑定。
+    let mut other_node = scope.clone();
+    other_node.node = "other-self".into();
+    let mut mismatched = Cache {
+        persisted: load_persisted(&path),
+        ..Cache::default()
+    };
+    let mut projected = serde_json::to_value(&state).unwrap();
+    mismatched.project(&other_node, &state, &mut projected, now);
+    assert!(projected["peers"][0]["ornova_device_id"].is_null());
+
+    let mut other_profile = scope;
+    other_profile.profiles = vec!["profile_2".into()];
+    let mut mismatched_profile = Cache {
+        persisted: load_persisted(&path),
+        ..Cache::default()
+    };
+    let mut projected_profile = serde_json::to_value(&state).unwrap();
+    mismatched_profile.project(&other_profile, &state, &mut projected_profile, now);
+    assert!(projected_profile["peers"][0]["ornova_device_id"].is_null());
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

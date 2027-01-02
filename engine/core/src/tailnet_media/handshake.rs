@@ -57,12 +57,12 @@ pub(crate) fn host(
     runtime: Arc<Runtime>,
     generation: u64,
     channel: Arc<Channel>,
-    manager: MediaManager,
+    manager: Option<MediaManager>,
     profile: StreamControlProfile,
     same_account_only: bool,
 ) {
     let mut installed: Option<Arc<Session>> = None;
-    let result = (|| -> Result<Option<(Arc<Session>, Reader)>> {
+    let result = (|| -> Result<Option<(Arc<Session>, Reader, MediaManager)>> {
         let mut reader = Reader::new(channel.clone());
         if profile == StreamControlProfile::StreamV2 {
             super::bootstrap::host(&channel, &mut reader, runtime.clone(), generation)?;
@@ -75,6 +75,9 @@ pub(crate) fn host(
             super::bindings::respond(&runtime, generation, &channel, &mut reader, &challenge)?;
             return Ok(None);
         }
+        let Some(manager) = manager else {
+            return Err(Error::new("unsupported", "当前设备暂未开启远控监听"));
+        };
         let Message::Request {
             schema_version: _,
             session_id,
@@ -154,11 +157,11 @@ pub(crate) fn host(
         session.refresh_identity()?;
         session.activate()?;
         channel.send(&Message::Ready { context })?;
-        Ok(Some((session, reader)))
+        Ok(Some((session, reader, manager)))
     })();
     match result {
         Ok(None) => channel.cancel(),
-        Ok(Some((session, reader))) => {
+        Ok(Some((session, reader, manager))) => {
             if let Err(e) = service::install(&session, reader, &manager) {
                 session.fail(&e);
                 manager.revoke_session(&session.context.session_id);

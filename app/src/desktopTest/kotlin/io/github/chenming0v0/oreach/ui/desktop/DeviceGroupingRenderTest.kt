@@ -113,8 +113,9 @@ class DeviceGroupingRenderTest {
             Frame { DesktopApp(model, guideContent = {}) }
         }
         val sidebar = hasAnyAncestor(hasContentDescription("导航"))
-        for (label in listOf(phone, "官方", "TS")) {
-            onNode(hasText(label) and sidebar, useUnmergedTree = true).assertIsDisplayed()
+        onNode(hasText(phone) and sidebar, useUnmergedTree = true).assertIsDisplayed()
+        for (tag in listOf("官方", "TS")) {
+            onNode(hasText(tag) and sidebar, useUnmergedTree = true).assertDoesNotExist()
         }
         onNode(hasText(pc) and sidebar, useUnmergedTree = true).assertDoesNotExist()
         checkList(pc)

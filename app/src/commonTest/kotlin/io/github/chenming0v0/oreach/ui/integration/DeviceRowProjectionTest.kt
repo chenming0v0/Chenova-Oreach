@@ -222,4 +222,22 @@ class DeviceRowProjectionTest {
         assertNull(desktop.session)
         assertNull(phone.session)
     }
+
+    @Test fun unmergedOfflineTailnetGhostIsHiddenWhileOnlineAndMergedOfflineRemainVisible() {
+        val unmergedOffline = peer.copy(id = "ghost-offline", name = "oreach-ghost-mofo", online = false, ornovaDeviceId = null)
+        val unmergedOnline = peer.copy(id = "ghost-online", name = "oreach-online-mofo", online = true, ornovaDeviceId = null)
+        val mergedOffline = peer.copy(id = "merged-offline", name = "oreach-merged-mofo", online = false, ornovaDeviceId = remote.id)
+        val value = snapshot(
+            target = remote.copy(online = false, acceptingSessions = false, leaseExpiresAt = 900),
+            peers = listOf(unmergedOffline, unmergedOnline, mergedOffline),
+        )
+        val rows = value.deviceRows().filterNot { it.local }
+        assertTrue(rows.none { it.device.id == unmergedOffline.id })
+        assertTrue(rows.any { it.device.id == unmergedOnline.id && it.sourceKeys == listOf("ts") })
+        val merged = rows.single { it.device.id == remote.id }
+        assertTrue("ts" in merged.sourceKeys)
+        // Active session keeps an otherwise unmerged offline TS peer visible.
+        val activeGhost = value.copy(connection = value.connection.copy(peerDeviceId = unmergedOffline.id))
+        assertTrue(activeGhost.deviceRows().any { it.device.id == unmergedOffline.id })
+    }
 }

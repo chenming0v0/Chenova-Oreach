@@ -46,6 +46,22 @@ fn retry_seconds(p: &Profile, error: &Error) -> u64 {
     }
 }
 
+pub(super) fn next_lease_delay(
+    heartbeat: u64,
+    now: i64,
+    listening_until: i64,
+    same_account_host: bool,
+) -> u64 {
+    if !same_account_host {
+        return heartbeat;
+    }
+    if listening_until <= now {
+        return 1;
+    }
+    let reopen_in = listening_until.saturating_sub(now).saturating_add(1) as u64;
+    heartbeat.min(reopen_in).max(1)
+}
+
 pub(super) fn renew(p: &Profile) -> Result<Value> {
     let _lease = p
         .lease_io
@@ -60,10 +76,11 @@ pub(super) fn renew(p: &Profile) -> Result<Value> {
             );
         }
     }
+    let current = now()?;
     let seconds = if p.same_account_host {
         120
     } else {
-        desired.saturating_sub(now()?).min(120)
+        desired.saturating_sub(current).min(120)
     };
     let body = if seconds > 0 {
         json!({"accepting_sessions":true,"listen_window_seconds":seconds})
@@ -79,6 +96,7 @@ pub(super) fn renew(p: &Profile) -> Result<Value> {
     number(&lease, "lease_expires_at")?;
     let heartbeat = number(&lease, "heartbeat_after_seconds")?.max(30);
     let until = lease["listening_until"].as_u64().unwrap_or(0);
+    let after = now()?;
     let mut s = p.state.lock().map_err(|_| Error::io())?;
     s.listening_until = if p.same_account_host {
         until
@@ -87,8 +105,13 @@ pub(super) fn renew(p: &Profile) -> Result<Value> {
     };
     s.polling_until = s.polling_until.max(until);
     let delay = if p.same_account_host {
-        // 兼容旧服务的 120 秒有效期，按 30 秒节奏续租。
-        heartbeat
+        // Onexus 不延长仍有效的 listening_until；临近到期时按 window+1s 重开，避免 30s 盲窗。
+        next_lease_delay(
+            heartbeat,
+            after.min(i64::MAX as u64) as i64,
+            until.min(i64::MAX as u64) as i64,
+            true,
+        )
     } else {
         heartbeat + 1
     };
@@ -140,7 +163,12 @@ fn tick(p: &Profile) -> Result<()> {
     // 续租可能刚打开窗口，慢请求也可能耗尽旧窗口。按最新状态决定是否轮询。
     let (recover, cursor) = {
         let mut s = p.state.lock().map_err(|_| Error::io())?;
-        if s.polling_until <= now()? {
+        let current = now()?;
+        let keep_polling = p.same_account_host
+            && s.lease["lease_expires_at"]
+                .as_u64()
+                .is_some_and(|expires| expires > current);
+        if s.polling_until <= current && !keep_polling {
             s.mailbox_error = None;
             return Ok(());
         }
@@ -171,6 +199,7 @@ fn poll_mailbox(p: &Profile, recover: bool, cursor: Option<&str>) -> Result<()> 
         Err(e) if e.code == "poll_window_closed" => {
             let mut s = p.state.lock().map_err(|_| Error::io())?;
             s.polling_until = 0;
+            s.poll_at = s.poll_at.max(Instant::now() + Duration::from_secs(2));
             s.mailbox_error = None;
             return Ok(());
         }

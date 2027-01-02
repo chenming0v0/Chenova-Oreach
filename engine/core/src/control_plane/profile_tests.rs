@@ -83,3 +83,16 @@ fn slow_device_read_does_not_lock_listing_or_signaling() {
     assert!(queries.gate("PUT", "/v0/devices/a/lease").is_none());
     assert!(queries.gate("POST", "/v0/devices/a/assist_code").is_none());
 }
+
+#[test]
+fn next_lease_delay_reopens_right_after_listening_window_expiry() {
+    use super::super::polling::next_lease_delay;
+
+    assert_eq!(next_lease_delay(30, 100, 100, false), 30);
+    assert_eq!(next_lease_delay(30, 100, 105, false), 30);
+    assert_eq!(next_lease_delay(30, 100, 100, true), 1);
+    assert_eq!(next_lease_delay(30, 105, 100, true), 1);
+    assert_eq!(next_lease_delay(30, 119, 120, true), 2);
+    assert_eq!(next_lease_delay(30, 90, 120, true), 30);
+    assert_eq!(next_lease_delay(30, 30, 120, true), 30);
+}

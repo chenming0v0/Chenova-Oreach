@@ -83,6 +83,7 @@ internal fun showDesktopWindow(
             var driverStatus by remember { mutableStateOf("正在检查超级屏组件…") }
             val trayAvailable = remember { args.mode == LaunchMode.NORMAL && isTraySupported }
             LaunchedEffect(engine) {
+                launch { platform.load() }
                 driverStatus = try {
                     if (engine.prepareSuperScreen()) "已就绪，账号设备连接可使用超级屏"
                     else "当前安装未提供可用的超级屏组件"
@@ -91,7 +92,6 @@ internal fun showDesktopWindow(
                 } catch (error: Exception) {
                     "启动时未能准备超级屏：${DesktopDiagnostics.message(error)}"
                 }
-                platform.load()
             }
             if (showMedia) MediaWindow(media, engine.mediaConfigurationError) {
                 scope.launch { platform.useManual(false); showMedia = false }

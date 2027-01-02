@@ -19,8 +19,16 @@ internal class TailnetHostStore(private val engine: EnginePort) {
         private set
 
     suspend fun synchronize(loggedIn: Boolean, hostAvailable: Boolean) {
-        if (!loggedIn || !hostAvailable) {
+        if (!loggedIn) {
             state = TailnetHostState()
+            return
+        }
+        if (!hostAvailable) {
+            try {
+                request("""{"op":"listen","same_account_only":true,"identity_only":true}""")
+                state = TailnetHostState()
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (error: Exception) { state = TailnetHostState(notice = noticeFor(error)) }
             return
         }
         try {

@@ -168,11 +168,13 @@ impl Tunnel {
             if let Some(state) = network_state {
                 engine.network_update(&state.into()).map_err(error)?;
             }
+            let bindings_path =
+                std::path::Path::new(&config.state_dir).join("oreach_tailnet_bindings.json");
             let node = engine.create(&config).map_err(error)?;
             let runtime = Arc::new(Runtime {
                 engine,
                 node,
-                bindings: crate::tailnet_media::bindings::Bindings::new(owner),
+                bindings: crate::tailnet_media::bindings::Bindings::new(owner, Some(bindings_path)),
                 epoch: crate::control_plane::random_id()?,
                 generation: std::sync::atomic::AtomicU64::new(0),
                 operation: Mutex::new(()),

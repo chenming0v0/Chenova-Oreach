@@ -83,6 +83,17 @@ internal fun DeviceInfoContent(model: DesktopModel, m: DeviceInfoModal) {
         }
         DPrimaryButton("完成", Modifier.weight(1f)) { model.closeModal() }
     }
+    if (model.snapshot.deviceRevocationTarget(d.id) != null) {
+        BtnRow {
+            Box(
+                Modifier.weight(1f).height(50.dp).clip(RoundedCornerShape(16.dp))
+                    .background(c.poor.copy(alpha = 0.14f)).clickable { model.removeDevice(d.id) },
+                contentAlignment = Alignment.Center,
+            ) {
+                DTxt("删除设备", color = c.poor, size = 16.sp, weight = FontWeight.Medium)
+            }
+        }
+    }
 }
 
 @Composable

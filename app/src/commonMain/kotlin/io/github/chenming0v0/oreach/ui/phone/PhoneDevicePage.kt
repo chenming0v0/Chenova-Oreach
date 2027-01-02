@@ -64,18 +64,31 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
                     PhoneIconButton("chev-l", size = 40.dp, iconSize = 26.dp, tint = c.onSurface, label = "返回") { state.closeDetail() }
                 }
             }
+            val notReady = !device.local && device.online && device.profileId != TAILSCALE_IDENTITY && !device.canRequestControl
             Box(
                 Modifier.height(30.dp).clip(RoundedCornerShape(15.dp))
-                    .background(if (device.online) c.good.copy(alpha = 0.16f) else c.surface3)
+                    .background(
+                        when {
+                            !device.online -> c.surface3
+                            notReady -> c.fair.copy(alpha = 0.16f)
+                            else -> c.good.copy(alpha = 0.16f)
+                        }
+                    )
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 val status = when {
                     !device.online -> "离线"
                     !device.local && device.profileId == TAILSCALE_IDENTITY -> "组网在线"
+                    notReady -> "远控未就绪"
                     else -> "在线"
                 }
-                PText(status, PhoneType.label, if (device.online) c.good else c.onSurface2)
+                val statusColor = when {
+                    !device.online -> c.onSurface2
+                    notReady -> c.fair
+                    else -> c.good
+                }
+                PText(status, PhoneType.label, statusColor)
             }
             PText(
                 device.name, PhoneType.pageName.copy(fontSize = 18.sp), modifier = Modifier.weight(1f).semantics { heading() },

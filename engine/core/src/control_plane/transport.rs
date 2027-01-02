@@ -14,6 +14,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+const TOTAL_CONNECT_BUDGET: Duration = Duration::from_secs(65);
+const SAME_ACCOUNT_CANDIDATE_WAIT: Duration = Duration::from_secs(25);
+const SAME_ACCOUNT_APPROVAL_POLL: Duration = Duration::from_secs(1);
+const ASSIST_APPROVAL_WAIT: Duration = Duration::from_secs(80);
+const ASSIST_APPROVAL_POLL: Duration = Duration::from_secs(4);
+
 pub(crate) struct Selection {
     pub profile: Arc<Profile>,
     pub relay: bool,
@@ -31,10 +37,12 @@ pub(crate) struct Selection {
 struct Attempt {
     native: CancelHandle,
     worker: session::TransportCancel,
+    total_deadline: Instant,
     // 只有已核实双方身份和本地授权的 sponsored 直连可以转入中继。
     sponsored_until: Option<u64>,
-    // 同账号非 sponsored 直连失败后，最多自动重试一次全新的中继会话。
+    // 同账号非 sponsored 直连在双方已交换候选后失败，最多自动重试一次全新的中继会话。
     direct_retry_relay_eligible: bool,
+    peer_candidates_seen: bool,
     relay_fallback: bool,
 }
 impl Attempt {
@@ -72,8 +80,10 @@ pub(crate) fn start(
     let mut attempt = Attempt {
         native,
         worker: transport_cancel.clone(),
+        total_deadline: Instant::now() + TOTAL_CONNECT_BUDGET,
         sponsored_until: None,
         direct_retry_relay_eligible: false,
+        peer_candidates_seen: false,
         relay_fallback: false,
     };
     let (commands, receiver) = mpsc::sync_channel(8);
@@ -128,6 +138,18 @@ pub(crate) fn start(
                 }
                 Err(e) => {
                     eprintln!("协调连接结束: {}", e.code);
+                    oreach_media_api::session_log::record(
+                        "engine",
+                        "control.connect_failed",
+                        &format!(
+                            "route_id={} role={} code={} relay_fallback={}",
+                            selection.route_id,
+                            if selection.is_host { "host" } else { "client" },
+                            e.code,
+                            attempt.relay_fallback
+                        ),
+                        true,
+                    );
                     if !signal.load(Ordering::Acquire) {
                         session::failed(&snapshot, &e);
                     }
@@ -275,6 +297,31 @@ fn request_punch_grant(
     }
 }
 
+fn peer_has_candidates(session: &Value, my_device_id: &str) -> bool {
+    session["candidate_sets"].as_array().is_some_and(|sets| {
+        sets.iter().any(|set| {
+            set["device_id"]
+                .as_str()
+                .is_some_and(|id| id != my_device_id)
+                && set["candidates"].as_array().is_some_and(|c| !c.is_empty())
+        })
+    })
+}
+
+fn can_same_account_relay_fallback(attempt: &Attempt, error_code: &str) -> bool {
+    attempt.direct_retry_relay_eligible
+        && attempt.peer_candidates_seen
+        && !attempt.relay_fallback
+        && matches!(
+            error_code,
+            "timeout" | "punch_timeout" | "handshake_timeout" | "unavailable" | "io"
+        )
+}
+
+fn capped_deadline(now: Instant, total_deadline: Instant, stage_budget: Duration) -> Instant {
+    (now + stage_budget).min(total_deadline)
+}
+
 fn peer_is_relay_only(session: &Value, my_device_id: &str) -> bool {
     let Some(sets) = session["candidate_sets"].as_array() else {
         return false;
@@ -336,7 +383,19 @@ fn establish(
             attempt.switch(&s.profile, cancel, CancelHandle::new())?;
             return establish_path(tailcat_link, identity, s, cancel, attempt, snapshot);
         }
-        if attempt.direct_retry_relay_eligible && !attempt.relay_fallback {
+        if can_same_account_relay_fallback(attempt, &error.code)
+            && Instant::now() < attempt.total_deadline
+        {
+            oreach_media_api::session_log::record(
+                "engine",
+                "control.relay_fallback",
+                &format!("route_id={} reason={}", s.route_id, error.code),
+                true,
+            );
+            session::publish(
+                snapshot,
+                json!({"status":"relay_fallback","route_id":s.route_id,"profile_id":s.profile.source.profile_id}),
+            );
             if let Some(old_id) = s
                 .profile
                 .active_session
@@ -353,6 +412,7 @@ fn establish(
             }
             attempt.relay_fallback = true;
             attempt.direct_retry_relay_eligible = false;
+            attempt.peer_candidates_seen = false;
             attempt.switch(&s.profile, cancel, CancelHandle::new())?;
             s.profile.established.store(false, Ordering::Release);
             return establish_path(tailcat_link, identity, s, cancel, attempt, snapshot);
@@ -375,6 +435,19 @@ fn establish_path(
     let p = &s.profile;
     let target = s.is_host;
     let transport_cancel = &attempt.native;
+    oreach_media_api::session_log::record(
+        "engine",
+        "control.connect_start",
+        &format!(
+            "route_id={} role={} relay={} fallback={} profile_id={}",
+            s.route_id,
+            if target { "host" } else { "client" },
+            s.relay || attempt.relay_fallback,
+            attempt.relay_fallback,
+            p.source.profile_id
+        ),
+        true,
+    );
     if s.grant == SessionGrant::MediaSession && s.expected_key == identity.public_key() {
         return Err(Error::new("self_target", "不能远控本机"));
     }
@@ -432,7 +505,23 @@ fn establish_path(
         snapshot,
         json!({"status":"awaiting_approval","control_session_id":id,"route_id":s.route_id,"profile_id":p.source.profile_id}),
     );
-    let deadline = Instant::now() + Duration::from_secs(80);
+    let same_account_media = s.grant == SessionGrant::MediaSession
+        && value["route_kind"] != "sponsored"
+        && value["route_kind"] != "tailcat";
+    let approval_poll = if same_account_media {
+        SAME_ACCOUNT_APPROVAL_POLL
+    } else {
+        ASSIST_APPROVAL_POLL
+    };
+    let deadline = if same_account_media {
+        capped_deadline(
+            Instant::now(),
+            attempt.total_deadline,
+            SAME_ACCOUNT_CANDIDATE_WAIT,
+        )
+    } else {
+        capped_deadline(Instant::now(), attempt.total_deadline, ASSIST_APPROVAL_WAIT)
+    };
     loop {
         if value["session_id"] != id {
             return Err(Error::new("permission_denied", "会话ID发生变化"));
@@ -449,9 +538,15 @@ fn establish_path(
             break;
         }
         if Instant::now() >= deadline {
+            oreach_media_api::session_log::record(
+                "engine",
+                "control.approval_timeout",
+                &format!("session_id={id} same_account={same_account_media}"),
+                true,
+            );
             return Err(Error::timeout());
         }
-        pause(cancel, p, Duration::from_secs(4))?;
+        pause(cancel, p, approval_poll)?;
         value = p.api_cancel("GET", &format!("/v0/sessions/{id}"), None, None, cancel)?;
     }
     // 此处固定的是协调截止；媒体授权的滚动期限由共享引用执行。
@@ -481,6 +576,15 @@ fn establish_path(
     }
     let sponsored = value["route_kind"] == "sponsored";
     let my_device_id = text(&p.device, "device_id")?.to_owned();
+    if peer_has_candidates(&value, &my_device_id) {
+        attempt.peer_candidates_seen = true;
+    }
+    if same_account_media {
+        session::publish(
+            snapshot,
+            json!({"status":"awaiting_peer","control_session_id":id,"route_id":s.route_id,"profile_id":p.source.profile_id}),
+        );
+    }
     let auto_relay_host = !sponsored
         && !s.relay
         && !attempt.relay_fallback
@@ -606,9 +710,19 @@ fn establish_path(
         return Err(Error::new("invalid_response", "候选发布回执不匹配"));
     }
     let candidate_deadline = if sponsored && !use_relay {
-        Instant::now() + Duration::from_secs(10)
+        capped_deadline(
+            Instant::now(),
+            attempt.total_deadline,
+            Duration::from_secs(10),
+        )
+    } else if same_account_media {
+        capped_deadline(
+            Instant::now(),
+            attempt.total_deadline,
+            SAME_ACCOUNT_CANDIDATE_WAIT,
+        )
     } else {
-        deadline
+        deadline.min(attempt.total_deadline)
     };
     let mut material = loop {
         p.check()?;
@@ -626,6 +740,9 @@ fn establish_path(
         )?;
         if material::coordination_expiry(&value)? != accepted_expiry {
             return Err(Error::new("permission_denied", "已批准协调截止发生变化"));
+        }
+        if peer_has_candidates(&value, &my_device_id) {
+            attempt.peer_candidates_seen = true;
         }
         if sponsored && !use_relay && value["route_relay"] == true {
             return Err(Error::timeout());
@@ -675,9 +792,19 @@ fn establish_path(
         if let Some(material) =
             material::materials_for_path(&value, s.grant, clock.upper(), use_relay)?
         {
+            attempt.peer_candidates_seen = true;
             break material;
         }
         if Instant::now() >= candidate_deadline {
+            oreach_media_api::session_log::record(
+                "engine",
+                "control.candidate_timeout",
+                &format!(
+                    "session_id={id} peer_candidates_seen={} relay={use_relay}",
+                    attempt.peer_candidates_seen
+                ),
+                true,
+            );
             return Err(Error::timeout());
         }
         pause(cancel, p, Duration::from_secs(1))?;
@@ -890,5 +1017,71 @@ mod tests {
             ]
         });
         assert!(!peer_is_relay_only(&self_only, my_id));
+    }
+
+    #[test]
+    fn relay_fallback_requires_peer_candidates_and_respects_single_retry() {
+        let now = Instant::now();
+        let make = |eligible: bool, seen: bool, fallback: bool| Attempt {
+            native: CancelHandle::new(),
+            worker: session::TransportCancel::from(CancelHandle::new()),
+            total_deadline: now + TOTAL_CONNECT_BUDGET,
+            sponsored_until: None,
+            direct_retry_relay_eligible: eligible,
+            peer_candidates_seen: seen,
+            relay_fallback: fallback,
+        };
+        assert!(!can_same_account_relay_fallback(
+            &make(true, false, false),
+            "timeout"
+        ));
+        assert!(can_same_account_relay_fallback(
+            &make(true, true, false),
+            "timeout"
+        ));
+        assert!(can_same_account_relay_fallback(
+            &make(true, true, false),
+            "punch_timeout"
+        ));
+        assert!(!can_same_account_relay_fallback(
+            &make(true, true, true),
+            "timeout"
+        ));
+        assert!(!can_same_account_relay_fallback(
+            &make(false, true, false),
+            "timeout"
+        ));
+        assert!(!can_same_account_relay_fallback(
+            &make(true, true, false),
+            "permission_denied"
+        ));
+
+        let total = now + Duration::from_secs(10);
+        assert_eq!(
+            capped_deadline(now, total, SAME_ACCOUNT_CANDIDATE_WAIT),
+            total
+        );
+        let room = now + TOTAL_CONNECT_BUDGET;
+        assert_eq!(
+            capped_deadline(now, room, SAME_ACCOUNT_CANDIDATE_WAIT),
+            now + SAME_ACCOUNT_CANDIDATE_WAIT
+        );
+    }
+
+    #[test]
+    fn peer_has_candidates_ignores_self_and_empty_sets() {
+        assert!(!peer_has_candidates(&json!({"candidate_sets": []}), "me"));
+        assert!(!peer_has_candidates(
+            &json!({"candidate_sets": [{"device_id": "me", "candidates": [{"kind": "host"}]}]}),
+            "me"
+        ));
+        assert!(!peer_has_candidates(
+            &json!({"candidate_sets": [{"device_id": "peer", "candidates": []}]}),
+            "me"
+        ));
+        assert!(peer_has_candidates(
+            &json!({"candidate_sets": [{"device_id": "peer", "candidates": [{"kind": "host"}]}]}),
+            "me"
+        ));
     }
 }
