@@ -38,11 +38,14 @@ class StreamConfigurationTest {
         val caps = StreamConfigurationCapability(modes = rows, canConfigureNextStart = true)
         assertEquals("av1", StreamConfigurationPolicy.selectCodec(mode, caps))
         assertEquals("hevc", StreamConfigurationPolicy.selectCodec(mode, caps, "hevc"))
-        assertNull(StreamConfigurationPolicy.selectCodec(mode, caps.copy(modes = rows.map {
+        assertEquals("hevc", StreamConfigurationPolicy.selectCodec(mode, caps.copy(modes = rows.map {
             if (it.codec == "av1") it.copy(hardware = false) else it
         })))
+        assertNull(StreamConfigurationPolicy.selectCodec(mode, caps.copy(modes = rows.filter {
+            it.codec == "av1"
+        }.map { it.copy(hardware = false) })))
         assertEquals("hevc", StreamConfigurationPolicy.resolve(StreamPreference(width = mode.width, height = mode.height,
-            fps = mode.fps, bitrateKbps = 14000, qualityPreset = null, codec = "hevc"), null, caps).codec)
+            fps = mode.fps, bitrateKbps = 14000, qualityPreset = null, codec = "hevc"), StreamResolution(mode.width, mode.height), caps).codec)
         assertEquals("av1", parseObject(StreamConfigurationPolicy.options(
             StreamPreference(width = mode.width, height = mode.height, fps = mode.fps, bitrateKbps = 14000,
                 qualityPreset = null, codec = "av1"), false)).text("codec"))

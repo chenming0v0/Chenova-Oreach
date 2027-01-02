@@ -63,7 +63,7 @@ class CurrentStreamConfigurationOwnerTest {
         assertEquals(before, f.state)
     }
 
-    @Test fun invalidSelectionOrUnsupportedInitialCodecCannotCreateATransaction() {
+    @Test fun invalidSelectionOrCodecSwitchCannotCreateATransaction() {
         val f = Fixture()
         assertNull(f.owner.beginChange(f.target, selected.copy(fps = 59), requestId))
         assertNull(f.owner.beginChange(f.target, selected.copy(bitrateKbps = 500001, qualityPreset = null), requestId))
@@ -71,7 +71,10 @@ class CurrentStreamConfigurationOwnerTest {
         assertNull(f.state.currentChange)
         val hevc = Fixture(bind = false)
         assertTrue(hevc.owner.bindCurrentOptions(hevc.start.key, hevc.initial.copy(codec = "hevc")))
-        assertNull(hevc.owner.beginChange(hevc.target, selected, requestId))
+        assertNull(hevc.owner.beginChange(hevc.target, selected.copy(codec = "av1"), requestId))
+        assertNull(hevc.state.currentChange)
+        val sameCodec = assertNotNull(hevc.owner.beginChange(hevc.target, selected, requestId))
+        assertEquals("hevc", sameCodec.options.codec)
     }
 
     @Test fun pendingDoesNotAdvanceCurrentRevisionOrConfirmInitialAttempt() {

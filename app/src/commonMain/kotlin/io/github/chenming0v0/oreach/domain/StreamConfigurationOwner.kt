@@ -106,7 +106,8 @@ class StreamConfigurationOwner(secrets: SecretStore? = null) : StreamConfigurati
             if (current.phase != StreamConfigurationPhase.Starting) return@update null
             val preference = StreamConfigurationPolicy.resolve(current.nextPreference, display, value)
             selected = preference
-            current.copy(capability = value.copy(canChangeCurrent = false), submittedPreference = preference, nextPreference = preference)
+            val saved = preference.copy(codec = current.nextPreference.codec)
+            current.copy(capability = value.copy(canChangeCurrent = false), submittedPreference = saved, nextPreference = saved)
         }
         return selected.takeIf { accepted }
     }
