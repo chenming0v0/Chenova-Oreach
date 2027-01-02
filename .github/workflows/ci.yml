@@ -7,6 +7,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      suite:
+        description: 临时验收范围；默认仅共享界面，完整引擎可单独选择
+        type: choice
+        options: [shared-ui, engine]
+        default: shared-ui
 permissions:
   contents: read
 concurrency:
@@ -43,13 +49,14 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           BEFORE: ${{ github.event.before }}
+          SUITE: ${{ inputs.suite }}
         run: |
           select_suite() {
             local suite="$1"
             shift
             if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-              case "$suite" in
-                ui|engine) echo "$suite=true" >> "$GITHUB_OUTPUT" ;;
+              case "$SUITE:$suite" in
+                shared-ui:ui|engine:engine) echo "$suite=true" >> "$GITHUB_OUTPUT" ;;
                 *) echo "$suite=false" >> "$GITHUB_OUTPUT" ;;
               esac
             elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git diff --quiet --no-renames "$BEFORE" "$GITHUB_SHA" -- "$@"; then
@@ -72,7 +79,7 @@ jobs:
     needs: branch-policy
     if: needs.branch-policy.outputs.ui == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,10 +94,52 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'dev' }}
-      - name: 准备 Android SDK
-        run: sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+      - name: 准备 Android SDK 与中文字体
+        run: |
+          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0'
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk
+          fc-cache -f
       - name: 编译共享界面并运行状态测试
+        env:
+          OREACH_CODEC_SCREENSHOTS: ${{ runner.temp }}/oreach-codec-screenshots
         run: bash ./gradlew --no-daemon --stacktrace :app:desktopTest
+      - name: 生成精简测试结果
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, os, xml.etree.ElementTree as ET
+          files = glob.glob('app/build/test-results/desktopTest/TEST-*.xml')
+          totals = {'tests': 0, 'failures': 0, 'errors': 0, 'skipped': 0}
+          failed = []
+          for path in files:
+              root = ET.parse(path).getroot()
+              for key in totals:
+                  totals[key] += int(root.attrib.get(key, 0))
+              for case in root.iter('testcase'):
+                  issue = next((node for node in case if node.tag in ('failure', 'error')), None)
+                  if issue is not None:
+                      message = ((issue.attrib.get('message') or '').splitlines() or [''])[0]
+                      failed.append(f"- {case.attrib.get('classname', '')}.{case.attrib.get('name', '')}: {message}")
+          lines = ['### Shared UI test summary', f"- Tests: {totals['tests']}; failures: {totals['failures']}; errors: {totals['errors']}; skipped: {totals['skipped']}"]
+          lines += failed[:20] if failed else ['- No recorded failing test cases.']
+          summary = '\n'.join(lines) + '\n' if files else '### Shared UI test summary\n- No JUnit XML was produced.\n'
+          summary_path = os.path.join(os.environ['RUNNER_TEMP'], 'oreach-codec-summary.md')
+          with open(summary_path, 'w', encoding='utf-8') as out:
+              out.write(summary)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:
+              out.write(summary)
+          PY
+      - name: 上传界面截图与测试报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: codec-ui-evidence-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/oreach-codec-screenshots/**/*.png
+            ${{ runner.temp }}/oreach-codec-summary.md
+          if-no-files-found: warn
+          retention-days: 3
   engine:
     needs: branch-policy
     if: needs.branch-policy.outputs.engine == 'true'
