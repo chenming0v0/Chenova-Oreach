@@ -42,7 +42,7 @@ private class WindowsSharedSurface(
     private val registered = CompletableDeferred<ULong>()
     private val lifecycle = DesktopMediaLifecycle(DesktopMediaRegistry(library, token.toLong()), stopNative,
         { registered.complete(it.toULong()) }, { registered.completeExceptionally(it); onFailure(it) })
-    private val canvas = object : Canvas() {
+    private val canvas = object : DesktopMediaCanvas() {
         private var attached = false
         private val ime = DesktopImeRequests(this)
         override fun getInputMethodRequests() = ime

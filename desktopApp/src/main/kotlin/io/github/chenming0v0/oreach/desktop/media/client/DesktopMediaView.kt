@@ -31,7 +31,7 @@ fun DesktopMediaView(
 private class MediaCanvas(
     private val lifecycle: DesktopMediaLifecycle,
     private val inputFactory: (Canvas) -> DesktopInputMapper?,
-) : Canvas() {
+) : DesktopMediaCanvas() {
     private var attached = false
     private val ime = DesktopImeRequests(this)
     override fun getInputMethodRequests() = ime
