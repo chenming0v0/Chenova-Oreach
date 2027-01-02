@@ -133,19 +133,21 @@ int main() {
     auto reports = std::make_unique<VideoReceiveStatistics>();
     reports->receive(300, 10, 6'000'000);
     reports->receive(301, 20, 6'100'000); // exactly the first report's closed end
+    reports->record_frame_timeout(6'100'000); // boundary event belongs to the right-closed first report
     auto report = reports->take_report(6'200'000);
     assert(report.valid && !report.coverage_truncated);
     assert(report.report_sequence == 1 && report.window_end_us == 6'100'000);
     assert(report.has_sequence_range);
     assert(report.first_sequence == 300 && report.last_sequence == 301);
     assert(report.expected_packets == 2 && report.received_packets == 2);
-    assert(report.received_bytes == 30);
+    assert(report.received_bytes == 30 && report.timed_out_frames == 1);
     report = reports->take_report(6'200'000);
     assert(!report.valid && report.report_sequence == 2);
     assert(!report.has_sequence_range && report.expected_packets == 0);
     report = reports->take_report(6'300'000);
     assert(report.valid && report.report_sequence == 3);
     assert(!report.has_sequence_range && report.expected_packets == 0);
+    assert(report.timed_out_frames == 0);
     reports->receive(302, 30, 6'250'000);
     report = reports->take_report(6'400'000);
     assert(report.valid && report.report_sequence == 4);
