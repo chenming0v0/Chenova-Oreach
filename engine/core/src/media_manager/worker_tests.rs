@@ -65,3 +65,23 @@ fn windows_client_and_host_bind_all_six_channels_together() {
     assert_eq!(tcp.len(), 6);
     assert_eq!(udp.len(), 6);
 }
+
+#[test]
+fn cancelled_start_preserves_existing_root_error() {
+    use oreach_media_api::{MediaErrorCode, MediaStage};
+
+    let root = super::failure(
+        MediaErrorCode::Unsupported,
+        MediaStage::Pairing,
+        "unsupported",
+    );
+    let (result, emit_error) = super::resolve_start_result(Ok(()), true, Some(&root));
+    assert_eq!(result.unwrap_err(), root);
+    assert!(!emit_error);
+
+    let (result, emit_error) = super::resolve_start_result(Ok(()), true, None);
+    let err = result.unwrap_err();
+    assert_eq!(err.code, MediaErrorCode::Cancelled);
+    assert_eq!(err.stage, MediaStage::Request);
+    assert!(emit_error);
+}

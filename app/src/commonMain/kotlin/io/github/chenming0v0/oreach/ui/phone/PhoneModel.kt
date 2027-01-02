@@ -75,8 +75,7 @@ data class PhoneDevice(
     internal fun sameIdentity(other: PhoneDevice) = id == other.id && ownerAccount == other.ownerAccount &&
         ownerInstance == other.ownerInstance
 
-    val canRequestControl: Boolean get() = !local && online &&
-        (accepting == true || (profileId == TAILSCALE_IDENTITY && accepting == null && assistanceUnknown))
+    val canRequestControl: Boolean get() = !local && online && accepting == true
 }
 
 data class PhoneServer(
@@ -558,8 +557,9 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         if (text.isEmpty()) return rows
         fun matches(value: String) = value.contains(text, ignoreCase = true)
         // 别名只用于找到整张卡片，不能改变选中的连接目标。
-        val aliases = snapshot.projectDevices().filter { matches(it.device.name) || matches(it.device.id) }
-            .mapTo(mutableSetOf()) { it.key }
+        val aliases = snapshot.projectDevices().filter {
+            matches(it.device.name) || matches(it.device.id) || it.searchAliases.any(::matches)
+        }.mapTo(mutableSetOf()) { it.key }
         return rows.filter { row ->
             matches(row.name) || matches(row.did) || row.memberKeys.any { it in aliases } ||
                 (row.local && matches("本机")) || row.via.any { matches(snapshot.phoneTagLabel(it)) || matches(phoneSourceKind(it).label) }

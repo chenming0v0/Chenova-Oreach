@@ -30,9 +30,9 @@ class LocalDeviceStatusTest {
         assertEquals("local-engine", snapshot.savedDevice(local.id)?.id)
         val remote = devices.single { !it.local }
         assertEquals(listOf("ts"), remote.via)
-        assertTrue(remote.assistanceUnknown)
+        assertFalse(remote.assistanceUnknown)
         assertTrue(remote.online)
-        assertNull(snapshot.projectDevices().single { !it.local }.accepting)
+        assertEquals(true, snapshot.projectDevices().single { !it.local }.accepting)
         assertEquals("100.64.0.1", snapshot.tailnetAddress(local.did, local.profileId))
         assertEquals(local.via, snapshot.phoneDevices().single { it.local }.via)
     }
@@ -85,19 +85,25 @@ class LocalDeviceStatusTest {
         assertTrue(snapshot.projectDevices().single().local)
     }
 
-    @Test fun tailnetNetworkPresenceDoesNotImplyControlOrPlatform() {
+    @Test fun tailnetSameAccountPeerProjectsOsCleanNameAndAccepting() {
         val initial = snapshot()
         for (membership in listOf(true, false, null)) {
-            val peer = initial.tailscale.peers.single().copy(sameAccount = membership)
+            val peer = initial.tailscale.peers.single().copy(
+                name = "oreach-HEI1491-mofo",
+                os = "windows",
+                sameAccount = membership,
+            )
             val snapshot = initial.copy(tailscale = initial.tailscale.copy(peers = listOf(peer)))
             val phone = snapshot.phoneDevices().single { !it.local }
             val desktop = snapshot.desktopDevices().single { !it.local }
             assertTrue(phone.online && desktop.online)
-            assertEquals(DeviceOs.Unknown, phone.os)
-            assertEquals("unknown", desktop.os)
+            assertEquals("HEI1491", phone.name)
+            assertEquals("HEI1491", desktop.name)
+            assertEquals(DeviceOs.Windows, phone.os)
+            assertEquals("win", desktop.os)
             assertEquals(membership == true, phone.canRequestControl)
-            assertEquals(membership == true, desktop.assistanceUnknown)
-            assertEquals(if (membership == true) null else false, desktop.accepting)
+            assertFalse(desktop.assistanceUnknown)
+            assertEquals(membership == true, desktop.accepting)
         }
     }
 

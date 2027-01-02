@@ -287,7 +287,7 @@ private fun DeviceOnlineBadge(device: PhoneDevice, controlled: Boolean) {
         Row(Modifier.align(Alignment.TopStart).padding(8.dp).onSizeChanged { badgeSize = it }.height(21.dp)
             .clip(RoundedCornerShape(11.dp)).background(Color.Black.copy(alpha = 0.5f)).padding(start = 6.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            val notReady = !controlled && !device.local && device.profileId != TAILSCALE_IDENTITY && !device.canRequestControl
+            val notReady = !controlled && !device.local && !device.canRequestControl
             Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp)).background(
                 when {
                     controlled -> c.primary
@@ -297,7 +297,6 @@ private fun DeviceOnlineBadge(device: PhoneDevice, controlled: Boolean) {
             ))
             val label = when {
                 controlled -> "连接中"
-                !device.local && device.profileId == TAILSCALE_IDENTITY -> "组网在线"
                 !device.local && !device.canRequestControl -> "远控未就绪"
                 else -> "在线"
             }

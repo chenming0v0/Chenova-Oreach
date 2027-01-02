@@ -39,11 +39,16 @@ internal class DesktopInputQueue(
             if ((kind == "mouse_absolute" || kind == "mouse_virtual") && last?.token == token &&
                 last?.event?.get("kind")?.jsonPrimitive?.content == kind) pending.removeLast()
             if (pending.size >= 128) {
-                pending.clear()
-                releasePending = true
-                accepting = false
-                scope.launch(failureDispatcher) { onFailure(IllegalStateException("输入队列拥塞，正在释放按键")) }
-            } else pending.addLast(Entry(value, token))
+                pending.removeIf { entry ->
+                    val entryKind = entry.event["kind"]?.jsonPrimitive?.content
+                    entryKind == "mouse_absolute" || entryKind == "mouse_virtual" || entryKind == "mouse_relative"
+                }
+                if (pending.size >= 128) {
+                    if (kind == "mouse_absolute" || kind == "mouse_virtual" || kind == "mouse_relative") return
+                    pending.pollFirst()
+                }
+            }
+            pending.addLast(Entry(value, token))
         }
         wake.trySend(Unit)
     }

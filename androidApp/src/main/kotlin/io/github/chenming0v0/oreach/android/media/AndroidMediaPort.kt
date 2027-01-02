@@ -79,6 +79,15 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
                     try { coordinator.begin(authorization, attempt) { value.cancelled.get() } }
                     catch (failure: Exception) {
                         attempt?.let { coordinator.streamConfiguration.owner.failed(it.key, failure.message ?: "媒体启动失败") }
+                        synchronized(monitor) {
+                            if (owner === value) {
+                                owner = null; revision++
+                                pipInput = null; verifiedPip.value = null
+                                mutable.update { it.copy(clientAvailable = configured, hostAvailable = configured,
+                                    clientReason = "", hostReason = "", inputEnabled = false, fullscreen = false,
+                                    volumeAvailable = false, volume = 100) }
+                            }
+                        }
                         throw failure
                     }
                 }
@@ -109,16 +118,19 @@ class AndroidMediaPort(private val native: NativeEnginePort, val coordinator: Me
         }
     }
     private suspend fun releaseOwner(held: Owner) {
-        withTimeout(20_000) { held.starting.join() }
-        coordinator.stopAndAwait()
-        synchronized(monitor) { if (owner === held) {
-            held.attempt?.let { coordinator.streamConfiguration.owner.closed(it.key) }
-            owner = null; revision++
-            pipInput = null; verifiedPip.value = null
-            mutable.update { it.copy(clientAvailable = configured, hostAvailable = configured, clientReason = "", hostReason = "",
-                inputEnabled = false, fullscreen = false, volumeAvailable = false, volume = 100) }
-        } }
-        withContext(Dispatchers.Main.immediate) { window?.get()?.refresh() }
+        try {
+            withTimeout(20_000) { held.starting.join() }
+            coordinator.stopAndAwait()
+        } finally {
+            synchronized(monitor) { if (owner === held) {
+                held.attempt?.let { coordinator.streamConfiguration.owner.closed(it.key) }
+                owner = null; revision++
+                pipInput = null; verifiedPip.value = null
+                mutable.update { it.copy(clientAvailable = configured, hostAvailable = configured, clientReason = "", hostReason = "",
+                    inputEnabled = false, fullscreen = false, volumeAvailable = false, volume = 100) }
+            } }
+            withContext(Dispatchers.Main.immediate) { window?.get()?.refresh() }
+        }
     }
     override fun onUiDetached(authorization: MediaAuthorization?) {
         val captured = synchronized(monitor) { (authorization ?: owner?.auth) to revision }

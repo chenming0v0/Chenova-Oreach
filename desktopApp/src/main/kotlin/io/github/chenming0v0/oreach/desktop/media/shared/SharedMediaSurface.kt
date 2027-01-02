@@ -6,15 +6,14 @@ import io.github.chenming0v0.oreach.domain.MediaInputBarrier
 import io.github.chenming0v0.oreach.domain.MediaTarget
 import io.github.chenming0v0.oreach.ui.session.RemoteSurfaceOptions
 import java.awt.*
-import java.awt.event.WindowAdapter
-import java.awt.event.WindowEvent
 import java.nio.file.Path
-import javax.swing.JFrame
-import javax.swing.WindowConstants
+import javax.swing.JPanel
+import javax.swing.SwingUtilities
 import kotlinx.coroutines.*
 import kotlinx.coroutines.swing.Swing
 
 internal interface SharedMediaSurface {
+    val component: JPanel? get() = null
     suspend fun ready(): ULong
     fun bind(target: MediaTarget, active: () -> Boolean)
     fun bind(target: MediaTarget, inputBarrier: MediaInputBarrier?, active: () -> Boolean) { bind(target, active) }
@@ -32,13 +31,13 @@ internal fun interface SharedSurfaceFactory {
 internal class WindowsSharedSurfaceFactory(private val library: Path) : SharedSurfaceFactory {
     override suspend fun create(token: ULong, send: suspend (String) -> Unit, stopNative: suspend () -> Unit,
         onClose: () -> Unit, onFailure: (Throwable) -> Unit): SharedMediaSurface =
-        WindowsSharedSurface(library, token, send, stopNative, onClose, onFailure)
+        WindowsSharedSurface(library, token, send, stopNative, onFailure)
 }
 
-/** JFrame不由Compose分支持有；仅在Closed/join/注销全部成功后dispose。所有方法在EDT执行。 */
+/** 内嵌面板不由独立 JFrame 持有；仅在 Closed/join/注销全部成功后释放。所有方法在 EDT 执行。 */
 private class WindowsSharedSurface(
     library: Path, token: ULong, private val send: suspend (String) -> Unit,
-    stopNative: suspend () -> Unit, onClose: () -> Unit, private val onFailure: (Throwable) -> Unit,
+    stopNative: suspend () -> Unit, private val onFailure: (Throwable) -> Unit,
 ) : SharedMediaSurface {
     private val registered = CompletableDeferred<ULong>()
     private val lifecycle = DesktopMediaLifecycle(DesktopMediaRegistry(library, token.toLong()), stopNative,
@@ -47,7 +46,7 @@ private class WindowsSharedSurface(
         private var attached = false
         private val ime = DesktopImeRequests(this)
         override fun getInputMethodRequests() = ime
-        init { background = Color.BLACK; preferredSize = Dimension(1280, 720); ignoreRepaint = true }
+        init { background = Color.BLACK; ignoreRepaint = true }
         override fun addNotify() {
             super.addNotify()
             if (!attached) try { lifecycle.attach(this, null); attached = true }
@@ -58,14 +57,13 @@ private class WindowsSharedSurface(
         override fun paint(g: Graphics) = Unit
         override fun update(g: Graphics) = Unit
     }
-    private val window = JFrame("辰夕易达 · 远程画面").apply {
-        defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
-        addWindowListener(object : WindowAdapter() {
-            override fun windowClosing(e: WindowEvent) { onClose() }
-        })
-        contentPane.add(canvas); setLocationByPlatform(true)
+    override val component: JPanel = JPanel(BorderLayout()).apply {
+        background = Color.BLACK
+        isOpaque = true
+        add(canvas, BorderLayout.CENTER)
     }
-    private val full = DesktopMediaFullscreen(window)
+    private var fullscreenHost: Window? = null
+    private var full: DesktopMediaFullscreen? = null
     private var enabled = false
     private var remoteSize: Pair<Int, Int>? = null
     private var frameSize: Pair<Int, Int>? = null
@@ -77,8 +75,7 @@ private class WindowsSharedSurface(
 
     override suspend fun ready(): ULong {
         check(EventQueue.isDispatchThread())
-        window.pack()
-        window.isVisible = true
+        // 面板由 RemoteWindow 内的 SwingPanel 挂载，挂载后 addNotify 自动完成原生 Surface 注册。
         return registered.await()
     }
     override fun bind(target: MediaTarget, active: () -> Boolean) = bind(target, null, active)
@@ -113,6 +110,7 @@ private class WindowsSharedSurface(
             this.enabled = true
             applyInputOptions(mapper)
             frameSize?.let { mapper.setPresentation(it.first, it.second, localCursor) }
+            canvas.requestFocusInWindow()
         } else {
             this.enabled = false
             lifecycle.deactivateInput()
@@ -124,11 +122,30 @@ private class WindowsSharedSurface(
         mapper.setRelativeMouse(value?.relativeMouse ?: false)
         mapper.setTextMode(value?.textMode ?: false)
     }
-    override fun fullscreen(enabled: Boolean) = full.setEnabled(enabled)
-    override fun show() { window.isVisible = true; window.toFront() }
+    override fun fullscreen(enabled: Boolean) {
+        check(EventQueue.isDispatchThread())
+        val host = SwingUtilities.getWindowAncestor(component) ?: fullscreenHost ?: return
+        if (fullscreenHost !== host) {
+            fullscreenHost = host
+            full = DesktopMediaFullscreen(host)
+        }
+        full?.setEnabled(enabled)
+    }
+    override fun show() {
+        check(EventQueue.isDispatchThread())
+        component.isVisible = true
+        component.revalidate()
+        SwingUtilities.getWindowAncestor(component)?.toFront()
+        canvas.requestFocusInWindow()
+    }
     override suspend fun close() {
         enabled = false
         lifecycle.close()
-        withContext(Dispatchers.Swing) { window.dispose() }
+        withContext(Dispatchers.Swing) {
+            full?.setEnabled(false)
+            full = null
+            fullscreenHost = null
+            component.removeAll()
+        }
     }
 }

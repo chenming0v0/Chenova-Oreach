@@ -84,7 +84,6 @@ fun ColumnScope.ConnectRouteContent(model: DesktopModel, m: ConnectRouteModal) {
     val selected = lines.firstOrNull { it.id == m.pick && it.ok }
     val routesExpired = lines.any { it.latencyLabel == "已过期" }
     DialogDesc("${d.name} · 只显示当前来源的可用线路", 4.dp)
-    if (d.assistanceUnknown) DialogDesc(TAILNET_PEER_READINESS, 4.dp)
     DDialogBody {
         if (busy) Row(Modifier.fillMaxWidth().guide(GuideTargetIds.PICK_LOADING).padding(24.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {

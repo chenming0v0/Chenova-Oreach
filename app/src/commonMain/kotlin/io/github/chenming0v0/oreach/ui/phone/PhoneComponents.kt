@@ -791,14 +791,8 @@ fun PortraitThumb(modifier: Modifier = Modifier, positionY: Float = PrototypeCro
 @Composable
 fun DeviceThumb(device: PhoneDevice, modifier: Modifier = Modifier, positionY: Float = PrototypeCrop.thumbnail, dim: Boolean = false) {
     Box(modifier.clip(RoundedCornerShape(0.dp))) {
-        when {
-            device.os == DeviceOs.Unknown -> Box(Modifier.fillMaxSize().background(OreachTheme.colors.surface3),
-                contentAlignment = Alignment.Center) {
-                PhoneIcon("devices", 32.dp, OreachTheme.colors.onSurface2)
-            }
-            device.shot -> DesktopThumb(Modifier.fillMaxSize())
-            else -> PrototypeArtwork(device.os == DeviceOs.Android, Modifier.fillMaxSize(), positionY, dim)
-        }
+        if (device.shot) DesktopThumb(Modifier.fillMaxSize())
+        else PrototypeArtwork(device.os == DeviceOs.Android, Modifier.fillMaxSize(), positionY, dim)
         if (dim && device.shot) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.30f)))
     }
 }

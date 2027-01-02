@@ -24,7 +24,8 @@ internal class AndroidStreamConfiguration(
             // 使用随包媒体库实际能提交的尺寸，兼容只公布 720p 的旧版 JNI。
             if (nativeCodecs != null && (0 until nativeCodecs.length()).none { index ->
                     val c = nativeCodecs.getJSONObject(index)
-                    c.getString("codec") == "h264" && c.getInt("max_width") == size.width && c.getInt("max_height") == size.height
+                    c.getString("codec") == "h264" &&
+                        c.getInt("max_width") >= size.width && c.getInt("max_height") >= size.height
                 }) continue
             val rows = JSONArray(decoderEvidence(size.width, size.height))
             for (index in 0 until rows.length()) local.put(rows.getJSONObject(index))
@@ -58,8 +59,7 @@ internal class AndroidStreamConfiguration(
                 val depths = codec.getJSONArray("bit_depths")
                 codec.getString("codec") == "h264" &&
                     (0 until depths.length()).any { depths.getInt(it) == 8 } &&
-                    mode.width <= codec.getInt("max_width") && mode.height <= codec.getInt("max_height") && mode.fps <= codec.getInt("max_fps") &&
-                    (display == null || (codec.getInt("max_width") == mode.width && codec.getInt("max_height") == mode.height))
+                    mode.width <= codec.getInt("max_width") && mode.height <= codec.getInt("max_height") && mode.fps <= codec.getInt("max_fps")
             }
             val decoder = (0 until local.length()).map { local.getJSONObject(it) }.firstOrNull {
                 it.getInt("width") == mode.width && it.getInt("height") == mode.height && it.getInt("fps") == mode.fps

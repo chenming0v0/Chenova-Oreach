@@ -52,21 +52,17 @@ import io.github.chenming0v0.oreach.ui.integration.*
 
 internal val DesktopDevice.tailnetNode: Boolean get() = profileId == TAILSCALE_IDENTITY
 
-// TS 同账号节点只能尝试握手。账号设备则必须明确处于接收连接的状态。
-internal val DesktopDevice.canRequestControl: Boolean get() = !local && online &&
-    (accepting == true || (tailnetNode && assistanceUnknown && accepting == null))
+internal val DesktopDevice.canRequestControl: Boolean get() = !local && online && accepting == true
 
-internal val DesktopDevice.controlLabel: String get() = when {
-    tailnetNode && accepting == null -> "尝试连接"
-    os == "android" -> "控制手机"
-    os == "win" -> "进入桌面"
+internal val DesktopDevice.controlLabel: String get() = when (os) {
+    "android" -> "控制手机"
+    "win" -> "进入桌面"
     else -> "连接设备"
 }
 
 internal val DesktopDevice.statusLabel: String get() = when {
     local -> if (online) "在线" else "准备中"
     !online -> seen ?: "离线"
-    tailnetNode -> "组网在线"
     !canRequestControl -> "远控未就绪"
     else -> "在线"
 }
@@ -85,7 +81,6 @@ internal fun DesktopDevice.connectionHint(snapshot: UiSnapshot): String? = when 
     !canRequestControl && snapshot.assistanceProfiles().none { it.id == profileId } ->
         "本机的账号登记尚未就绪，请刷新或在「线路与登录」中检查账号。"
     !canRequestControl -> "设备在线，但尚未接收远控连接。请在对端打开辰夕易达后刷新。"
-    tailnetNode && accepting == null -> TAILNET_PEER_READINESS
     os == "android" -> "如手机弹出系统提示，请在手机上允许共享屏幕。"
     else -> null
 }

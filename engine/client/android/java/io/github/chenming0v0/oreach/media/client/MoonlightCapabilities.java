@@ -75,7 +75,33 @@ public final class MoonlightCapabilities {
         return !(name.startsWith("omx.google.") || name.startsWith("c2.android.") ||
                 name.startsWith("omx.ffmpeg.") || name.startsWith("avcdecoder"));
     }
-    static String capabilities() throws Exception { return capabilities(1280, 720); }
+    static synchronized String capabilities() throws Exception {
+        DecoderEnvironment.initialize();
+        JSONArray codecs = new JSONArray();
+        MediaCodecInfo info = selected();
+        if (info != null) {
+            int[][] envelopes = {
+                {1280, 720},
+                {3840, 2160},
+                {2160, 3840},
+                {1920, 1080},
+                {1080, 1920},
+                {720, 1280},
+            };
+            for (int[] size : envelopes) {
+                int width = size[0], height = size[1];
+                int fps = 0;
+                for (int candidate : FRAME_RATES) {
+                    if (!supports(info, width, height, candidate)) break;
+                    fps = candidate;
+                }
+                if (fps != 0) codecs.put(new JSONObject().put("codec", "h264").put("max_width", width)
+                        .put("max_height", height).put("max_fps", fps).put("bit_depths", new JSONArray().put(8))
+                        .put("hdr", false).put("hardware", hardware(info)).put("implementation", info.getName()));
+            }
+        }
+        return capabilitiesPayload(codecs);
+    }
     static synchronized String capabilities(int width, int height) throws Exception {
         DecoderEnvironment.initialize();
         JSONArray codecs = new JSONArray();
@@ -92,6 +118,9 @@ public final class MoonlightCapabilities {
                     .put("max_height", height).put("max_fps", fps).put("bit_depths", new JSONArray().put(8))
                     .put("hdr", false).put("hardware", hardware(info)).put("implementation", info.getName()));
         }
+        return capabilitiesPayload(codecs);
+    }
+    private static String capabilitiesPayload(JSONArray codecs) throws Exception {
         JSONObject input = new JSONObject();
         for (String key : new String[]{"relative_mouse", "absolute_mouse", "mouse_buttons", "scroll", "raw_keyboard",
                 "text", "touch", "tap", "drag", "global_back", "global_home"}) input.put(key, true);

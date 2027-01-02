@@ -551,8 +551,9 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         val text = query.trim()
         if (text.isEmpty()) return rows
         fun matches(value: String) = value.contains(text, ignoreCase = true)
-        val aliases = snapshot.projectDevices().filter { matches(it.device.name) || matches(it.device.id) }
-            .mapTo(mutableSetOf()) { it.key }
+        val aliases = snapshot.projectDevices().filter {
+            matches(it.device.name) || matches(it.device.id) || it.searchAliases.any(::matches)
+        }.mapTo(mutableSetOf()) { it.key }
         return rows.filter { row ->
             matches(row.name) || matches(row.did) || row.memberKeys.any { it in aliases } ||
                 (row.local && matches("本机")) || row.via.any { matches(sourceLabel(it)) || matches(keyLabel(it)) }

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import io.github.chenming0v0.oreach.domain.LinkPhase
 import io.github.chenming0v0.oreach.domain.MediaPhase
 import io.github.chenming0v0.oreach.ui.integration.UiSnapshot
+import io.github.chenming0v0.oreach.ui.integration.tailscaleDisplayName
 import io.github.chenming0v0.oreach.ui.theme.OreachTheme
 
 /** 保护应用内容，不改变屏幕共享和原生输入的所有权。 */
@@ -37,7 +38,7 @@ fun HostProtectionScreen(snapshot: UiSnapshot, modifier: Modifier = Modifier, on
     val media = snapshot.media
     val busy = media.stopBusy || snapshot.connection.phase == LinkPhase.Stopping && snapshot.connection.busy
     val peer = media.authorization?.let { auth ->
-        auth.tailnet?.peerName?.takeIf { it.isNotBlank() }
+        auth.tailnet?.peerName?.takeIf { it.isNotBlank() }?.let(::tailscaleDisplayName)
             ?: snapshot.account.servers[auth.profileId]?.devices?.firstOrNull { it.id == auth.peerDeviceId }?.name
             ?: auth.peerDeviceId
     }.orEmpty()
@@ -58,6 +59,8 @@ fun HostProtectionScreen(snapshot: UiSnapshot, modifier: Modifier = Modifier, on
                 ProtectionText(when {
                     media.stopping -> "正在断开远控"
                     media.phase == MediaPhase.HostActive -> "远程连接进行中"
+                    media.phase == MediaPhase.AwaitingPermission -> "等待屏幕共享授权"
+                    media.phase in listOf(MediaPhase.PreparingHost, MediaPhase.Pairing, MediaPhase.Negotiating) -> "正在建立画面传输"
                     else -> "正在准备被控连接"
                 }, c.primary, 14, FontWeight.Medium)
             }

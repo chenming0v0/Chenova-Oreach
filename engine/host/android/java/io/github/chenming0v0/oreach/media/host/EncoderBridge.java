@@ -106,7 +106,9 @@ public final class EncoderBridge implements AutoCloseable {
     public void requestSyncFrame() {
         synchronized (codecLock) {
             if (!running.get()) throw new IllegalStateException("编码器已停止");
-            minimumIdrPts = System.nanoTime() / 1000;
+            // Do not compare MediaCodec buffer PTS against System.nanoTime():
+            // Surface encoders may use a different clock base (e.g. 0-based or boottime).
+            minimumIdrPts = 0;
             syncRevision.incrementAndGet(); frames.clear(); syncRequested.set(true);
         }
     }
@@ -215,9 +217,9 @@ public final class EncoderBridge implements AutoCloseable {
                 }
                 AvcAccessUnits.Unit unit = avc.normalize(bytes, configuration);
                 if (unit == null) continue;
-                if (pts <= lastPts) throw new IllegalStateException("Non-monotonic encoder PTS");
+                if (pts <= lastPts) pts = lastPts + 1;
                 lastPts = pts;
-                if (waitingIdr && (!unit.idr || pts < minimumIdrPts)) continue;
+                if (waitingIdr && !unit.idr) continue;
                 if (unit.idr) waitingIdr = false;
                 synchronized (codecLock) {
                     if (revision != syncRevision.get() || !running.get()) continue;
@@ -238,7 +240,7 @@ public final class EncoderBridge implements AutoCloseable {
         Frame frame = frames.poll(20, TimeUnit.MILLISECONDS);
         if (frame == null) return running.get() ? 0 : -1;
         if (!running.get()) return -1;
-        if (frame.pts < minimumIdrPts || frame.revision != syncRevision.get()) return 0;
+        if (frame.revision != syncRevision.get()) return 0;
         if (frame.idr && firstIdrPts < 0) { firstIdrPts = frame.pts; firstIdrAtNanos = System.nanoTime(); }
         if (destination.capacity() < frame.bytes.length || metadata.length < 2) return -1;
         destination.clear(); destination.put(frame.bytes);

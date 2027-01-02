@@ -283,3 +283,98 @@ fn stale_or_ambiguous_identity_discards_display_evidence() {
         }
     }
 }
+
+#[test]
+fn responder_without_control_profile_signs_device_proof_for_initiator_with_profile() {
+    let responder_device = ornova::Identity::generate().unwrap();
+    let initiator_device = ornova::Identity::generate().unwrap();
+    let responder_state: Snapshot = serde_json::from_value(json!({
+        "logged_in": true, "display_name": "user", "login_url": "", "backend_state": "Running",
+        "self": {"id":"server", "name":"oreach-HEI1491-mofo"}, "local_addresses":["100.64.0.2"],
+        "peers":[{"id":"client", "name":"phone", "addresses":["100.64.0.1"],
+            "online":true,"same_account":true,"path":"unknown","measurement_state":"unmeasured"}]
+    }))
+    .unwrap();
+    let responder_node_id = responder_node(&responder_state).unwrap();
+    assert_eq!(responder_node_id, "server");
+
+    // Responder has logged out of TS or lacks node/address -> rejected.
+    let mut logged_out = responder_state.clone();
+    logged_out.logged_in = false;
+    assert!(responder_node(&logged_out).is_err());
+    let mut missing_self = responder_state.clone();
+    missing_self.self_node = None;
+    assert!(responder_node(&missing_self).is_err());
+    let mut empty_id = responder_state.clone();
+    empty_id.self_node.as_mut().unwrap().id.clear();
+    assert!(responder_node(&empty_id).is_err());
+    let mut empty_addrs = responder_state;
+    empty_addrs.local_addresses.clear();
+    assert!(responder_node(&empty_addrs).is_err());
+
+    // Responder has NO active control profile (has_scope = false), yet signs a valid proof
+    // and returns Ok(None) so it does not cache the initiator locally.
+    let initiator_challenge = random_id().unwrap();
+    let mut captured_response = None;
+    let cached_on_responder = respond_exchange(
+        &responder_device,
+        &responder_node_id,
+        "client",
+        &initiator_challenge,
+        false,
+        |response| {
+            let reply =
+                Proof::create(&initiator_device, "client", "server", &response.challenge).unwrap();
+            captured_response = Some(response);
+            Ok(reply)
+        },
+    )
+    .unwrap();
+    assert!(cached_on_responder.is_none());
+
+    // Initiator WITH an Official control profile verifies the proof and projects ornova_device_id.
+    let response = captured_response.unwrap();
+    let verified_id = response
+        .proof
+        .verify("server", "client", &initiator_challenge)
+        .unwrap();
+    assert_eq!(verified_id, responder_device.device_id());
+
+    let mut initiator_cache = Cache::default();
+    let initiator_scope = scope();
+    let initiator_state = snapshot();
+    let now = Instant::now();
+    let mut value = serde_json::to_value(&initiator_state).unwrap();
+    assert_eq!(
+        initiator_cache.project(&initiator_scope, &initiator_state, &mut value, now),
+        ["server"]
+    );
+    initiator_cache
+        .entries
+        .get_mut("server")
+        .unwrap()
+        .confirmed(verified_id, now);
+    let mut projected = serde_json::to_value(&initiator_state).unwrap();
+    assert!(initiator_cache
+        .project(&initiator_scope, &initiator_state, &mut projected, now)
+        .is_empty());
+    assert_eq!(
+        projected["peers"][0]["ornova_device_id"],
+        responder_device.device_id()
+    );
+
+    // Responder WITH an active control profile (has_scope = true) also verifies & returns peer ID.
+    let cached_with_scope = respond_exchange(
+        &responder_device,
+        &responder_node_id,
+        "client",
+        &initiator_challenge,
+        true,
+        |response| Proof::create(&initiator_device, "client", "server", &response.challenge),
+    )
+    .unwrap();
+    assert_eq!(
+        cached_with_scope.as_deref(),
+        Some(initiator_device.device_id().as_str())
+    );
+}

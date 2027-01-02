@@ -190,7 +190,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/beta-platform
-          key: oreach-native-v1-windows-2022-ucrt64-${{ steps.media-revision.outputs.revision }}
+          key: oreach-native-v2-windows-2022-ucrt64-${{ steps.media-revision.outputs.revision }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -250,7 +250,7 @@ jobs:
           update: true
           install: >-
             git patch zstd tar make diffutils mingw-w64-ucrt-x86_64-boost mingw-w64-ucrt-x86_64-cmake
-            mingw-w64-ucrt-x86_64-cppwinrt mingw-w64-ucrt-x86_64-curl-winssl
+            mingw-w64-ucrt-x86_64-cppwinrt mingw-w64-ucrt-x86_64-curl
             mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-miniupnpc mingw-w64-ucrt-x86_64-expat
             mingw-w64-ucrt-x86_64-nlohmann-json mingw-w64-ucrt-x86_64-onevpl mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-opus mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-MinHook

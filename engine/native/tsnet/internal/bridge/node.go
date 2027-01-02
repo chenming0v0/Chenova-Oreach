@@ -236,7 +236,7 @@ func (n *node) snapshot(ctx context.Context) (Snapshot, error) {
 	out.LoggedIn = st.BackendState == "Running" && st.Self != nil && len(st.TailscaleIPs) > 0 && !st.Self.Expired
 	if out.LoggedIn {
 		out.LoginURL = ""
-		out.Self = &LocalNode{ID: string(st.Self.ID), Name: st.Self.HostName}
+		out.Self = &LocalNode{ID: string(st.Self.ID), Name: st.Self.HostName, OS: st.Self.OS}
 		user := st.User[st.Self.UserID]
 		out.DisplayName = user.DisplayName
 		if out.DisplayName == "" {
@@ -265,7 +265,7 @@ func (n *node) snapshot(ctx context.Context) (Snapshot, error) {
 		// 同账号只按控制面用户 ID 判定。
 		sameAccount := out.LoggedIn && st.Self.UserID != 0 && p.UserID == st.Self.UserID &&
 			!p.Expired && p.AltSharerUserID == 0
-		peer := Peer{ID: id, Name: p.HostName, Online: p.Online, SameAccount: sameAccount, Addresses: []string{}, Measurement: m}
+		peer := Peer{ID: id, Name: p.HostName, OS: p.OS, Online: p.Online, SameAccount: sameAccount, Addresses: []string{}, Measurement: m}
 		for _, ip := range p.TailscaleIPs {
 			peer.Addresses = append(peer.Addresses, ip.String())
 		}

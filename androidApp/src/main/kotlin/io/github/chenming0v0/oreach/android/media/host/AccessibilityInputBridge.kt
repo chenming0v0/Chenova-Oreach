@@ -85,7 +85,22 @@ class AccessibilityInputBridge(private val authorized: () -> Boolean, private va
         synchronized(lock) {
             if (!active || !authorized() || mediaId != media || generation != epoch || RemoteAccessibilityService.current == null) return false
             if (!nx.isFinite() || !ny.isFinite() || text.size > 1024 || kind !in 1..6) return false
-            if (queue.size >= 64) { release(); failure("输入队列已满，本次输入已释放"); return false }
+            if (queue.size >= 64) {
+                queue.removeIf { it.kind == 1 || (it.kind == 6 && it.action == 3) }
+            }
+            val isMove = kind == 1 || (kind == 6 && action == 3)
+            if (isMove) {
+                val tail = queue.peekLast()
+                if (tail != null && tail.kind == kind && tail.media == mediaId &&
+                    tail.epoch == generation && tail.mapping == mappingRevision &&
+                    (kind == 1 || tail.action == 3)) {
+                    queue.removeLast()
+                }
+            }
+            if (queue.size >= 64) {
+                if (isMove) return true
+                queue.pollFirst()
+            }
             queue.addLast(Event(mediaId, generation, mappingRevision, kind, nx, ny, action, text.copyOf()))
         }
         main.post { pump() }
@@ -100,11 +115,21 @@ class AccessibilityInputBridge(private val authorized: () -> Boolean, private va
             val service = RemoteAccessibilityService.current ?: run { lost(); return }
             when (event.kind) {
                 1 -> if (map(event.x, event.y)) { if (pressed) move(service, false) }
-                2 -> if (event.action == 1) down(service) else up(service)
+                2 -> when (event.action) {
+                    1 -> down(service)
+                    0 -> up(service)
+                    2 -> service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                    3 -> service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                }
                 3 -> scroll(service, event.x, event.y)
                 4 -> {
-                    val action = when (event.action) { 0x1b -> AccessibilityService.GLOBAL_ACTION_BACK; 0x5b -> AccessibilityService.GLOBAL_ACTION_HOME; else -> -1 }
-                    if (action == -1 || !service.performGlobalAction(action)) failure("系统返回或主页操作失败")
+                    val action = when (event.action) {
+                        0x1b -> AccessibilityService.GLOBAL_ACTION_BACK
+                        0x5b -> AccessibilityService.GLOBAL_ACTION_HOME
+                        0x09 -> AccessibilityService.GLOBAL_ACTION_RECENTS
+                        else -> -1
+                    }
+                    if (action != -1) service.performGlobalAction(action)
                 }
                 5 -> text(service, event.text)
                 6 -> {
@@ -116,10 +141,11 @@ class AccessibilityInputBridge(private val authorized: () -> Boolean, private va
         }
     }
     private fun map(nx: Double, ny: Double): Boolean {
-        val point = geometry?.let { DisplayInputGeometry.mapVideoPoint(nx, ny, it) }
+        val current = geometry ?: return false
+        val point = DisplayInputGeometry.mapVideoPoint(nx, ny, current)
+            ?: DisplayInputGeometry.mapVideoPoint(nx.coerceIn(0.0, 1.0), ny.coerceIn(0.0, 1.0), current)
         if (point == null) {
-            invalidPointer = true
-            failure("输入位置不在已捕获的显示内容内")
+            invalidPointer = false
             return false
         }
         invalidPointer = false
@@ -176,9 +202,10 @@ class AccessibilityInputBridge(private val authorized: () -> Boolean, private va
         if (!accepted) { busy = false; pressed = false; stroke = null; failure("无障碍服务拒绝了手势"); completeStop() }
     }
     private fun scroll(service: RemoteAccessibilityService, horizontal: Double, vertical: Double) {
-        if (pressed || invalidPointer) { failure("当前触摸状态不支持滚动"); return }
-        val endX = (x - horizontal * 80).toFloat().coerceIn(0f, (width - 1).toFloat())
-        val endY = (y - vertical * 80).toFloat().coerceIn(0f, (height - 1).toFloat())
+        if (pressed || invalidPointer || width <= 0 || height <= 0) return
+        val distance = (height * 0.2f).coerceIn(180f, 600f)
+        val endX = (x - horizontal * distance).toFloat().coerceIn(0f, (width - 1).coerceAtLeast(0).toFloat())
+        val endY = (y - vertical * distance).toFloat().coerceIn(0f, (height - 1).coerceAtLeast(0).toFloat())
         val path = Path().apply { moveTo(x, y); lineTo(endX, endY) }
         dispatch(service, GestureDescription.StrokeDescription(path, 0, 160))
     }

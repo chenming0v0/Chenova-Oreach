@@ -26,7 +26,8 @@ class AndroidCaptureControls(activity: ComponentActivity, coordinator: MediaCoor
             activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 coordinator.state.collect { state ->
                     if (!state.active || state.phase == "stopping") {
-                        consent.cancel()
+                        requestedFor = null
+                        if (state.authorization == null) consent.cancel()
                         return@collect
                     }
                     val authorization = state.authorization ?: return@collect

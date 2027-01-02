@@ -64,7 +64,7 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
                     PhoneIconButton("chev-l", size = 40.dp, iconSize = 26.dp, tint = c.onSurface, label = "返回") { state.closeDetail() }
                 }
             }
-            val notReady = !device.local && device.online && device.profileId != TAILSCALE_IDENTITY && !device.canRequestControl
+            val notReady = !device.local && device.online && !device.canRequestControl
             Box(
                 Modifier.height(30.dp).clip(RoundedCornerShape(15.dp))
                     .background(
@@ -79,7 +79,6 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
             ) {
                 val status = when {
                     !device.online -> "离线"
-                    !device.local && device.profileId == TAILSCALE_IDENTITY -> "组网在线"
                     notReady -> "远控未就绪"
                     else -> "在线"
                 }
@@ -115,7 +114,6 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
             device.profileId != TAILSCALE_IDENTITY && !state.snapshot.account.routeAllowed(device.profileId, state.snapshot.nowMillis / 1000) ->
                 "本机账号暂不可用，请检查登录状态。"
             !device.online -> "设备离线，请检查对端网络。"
-            device.assistanceUnknown -> TAILNET_PEER_READINESS
             !device.canRequestControl && device.profileId == TAILSCALE_IDENTITY -> "未确认 TS 节点身份或同一账号，请检查两端登录状态后刷新。"
             !device.canRequestControl && state.snapshot.assistanceProfiles().none { it.id == device.profileId } ->
                 "本机账号登记尚未就绪，请刷新设备列表。"
@@ -131,14 +129,14 @@ fun PhoneDevicePage(state: PhoneUiState, device: PhoneDevice) {
         when (device.os) {
             DeviceOs.Windows -> WindowsDetail(state, device)
             DeviceOs.Android -> AndroidDetail(state, device)
-            DeviceOs.Unknown -> Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.surface).padding(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                PhoneIcon("devices", 34.dp, c.onSurface2)
-                PText("系统未知", PhoneType.body, c.onSurface2)
-                PhoneButton(if (device.canRequestControl) "尝试连接" else "暂不可连接",
-                    Modifier.fillMaxWidth().then(if (device.canRequestControl) Modifier.guide(GuideTargetIds.DEVICE_CONNECT) else Modifier),
-                    enabled = device.canRequestControl) {
-                    state.connectFromDetail(device, DeviceMode.Control)
+            DeviceOs.Unknown -> Column(Modifier.fillMaxWidth().prototypeEnter(0, PrototypeEnter.Push, device.id).clip(RoundedCornerShape(22.dp)).background(c.surface)) {
+                DeviceScreen(device, Modifier.fillMaxWidth().aspectRatio(16f / 10f)) { state.connectFromDetail(device, DeviceMode.Control) }
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    PhoneButton(if (device.canRequestControl) "连接" else "暂不可连接",
+                        Modifier.fillMaxWidth().then(if (device.canRequestControl) Modifier.guide(GuideTargetIds.DEVICE_CONNECT) else Modifier),
+                        enabled = device.canRequestControl) {
+                        state.connectFromDetail(device, DeviceMode.Control)
+                    }
                 }
             }
         }

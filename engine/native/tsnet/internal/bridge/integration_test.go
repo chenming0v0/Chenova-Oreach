@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -113,6 +114,9 @@ func TestOfficialControlTCPUDPIdentity(t *testing.T) {
 	})
 	if sa.Self == nil || sb.Self == nil || sa.Self.ID == sb.Self.ID || sb.Self.ID != peer.ID || sa.Self.Name != "ci-a-mofo" {
 		t.Fatal("本机TS身份未与对端节点身份一致")
+	}
+	if sa.Self.OS != runtime.GOOS || sb.Self.OS != runtime.GOOS || peer.OS != runtime.GOOS {
+		t.Fatalf("TS 节点系统标识缺失或错误: selfA=%q selfB=%q peer=%q want=%q", sa.Self.OS, sb.Self.OS, peer.OS, runtime.GOOS)
 	}
 	if !isOreachHostname(sa.Self.Name) || !isOreachHostname(sb.Self.Name) || !isOreachHostname(peer.Name) {
 		t.Fatal("Oreach Tailscale 后缀未应用到本机或 peer 快照")

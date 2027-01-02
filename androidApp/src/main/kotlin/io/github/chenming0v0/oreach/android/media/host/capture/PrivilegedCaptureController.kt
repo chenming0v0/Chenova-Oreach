@@ -14,7 +14,10 @@ internal class PrivilegedCaptureController(context: Context, coordinator: MediaC
         coordinator.scope.launch(Dispatchers.Main.immediate) {
             var requested: Pair<String, ULong>? = null
             coordinator.state.collect { state ->
-                if (!state.active || state.phase == "stopping") return@collect
+                if (!state.active || state.phase == "stopping") {
+                    requested = null
+                    return@collect
+                }
                 val auth = state.authorization ?: return@collect
                 val key = auth.sessionId to auth.generation
                 if (!state.host || state.phase != "awaiting_permission" || requested == key ||
@@ -28,7 +31,10 @@ internal class PrivilegedCaptureController(context: Context, coordinator: MediaC
                     coordinator.configureCapture(auth, true, true)
                     ProjectionService.startPrivileged(context, endpoint, owner)
                 } catch (cancelled: CancellationException) { throw cancelled }
-                catch (failure: Exception) { owner.onFailure("capture_unavailable", failure.message ?: "特权截屏启动失败") }
+                catch (failure: Exception) {
+                    requested = null
+                    owner.onFailure("capture_unavailable", failure.message ?: "特权截屏启动失败")
+                }
             }
         }
     }

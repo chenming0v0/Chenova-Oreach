@@ -31,16 +31,18 @@ class DesktopDeviceReadinessTest {
         assertEquals("远控未就绪", device.copy(accepting = false).statusLabel)
     }
 
-    @Test fun tailnetOnlineDoesNotImplyRemoteReadiness() {
-        val node = device.copy(profileId = TAILSCALE_IDENTITY, via = listOf("ts"), os = "unknown",
-            assistanceUnknown = true, accepting = null)
-        assertEquals("组网在线", node.statusLabel)
-        assertEquals("尝试连接", node.controlLabel)
+    @Test fun tailnetSameAccountOnlineUsesNormalLabelsAndReadiness() {
+        val node = device.copy(profileId = TAILSCALE_IDENTITY, via = listOf("ts"), os = "win",
+            assistanceUnknown = false, accepting = true)
+        assertEquals("在线", node.statusLabel)
+        assertEquals("进入桌面", node.controlLabel)
+        assertEquals("控制手机", node.copy(os = "android").controlLabel)
+        assertEquals("连接设备", node.copy(os = "unknown").controlLabel)
         assertTrue(node.canRequestControl)
         assertFalse(node.copy(accepting = false).canRequestControl)
         assertFalse(node.copy(local = true).canRequestControl)
         assertFalse(node.copy(online = false).canRequestControl)
-        assertFalse(node.copy(assistanceUnknown = false).canRequestControl)
+        assertFalse(node.copy(accepting = null).canRequestControl)
     }
 
     @Test fun incompleteNodeAndForeignAccountGiveDifferentAdvice() {

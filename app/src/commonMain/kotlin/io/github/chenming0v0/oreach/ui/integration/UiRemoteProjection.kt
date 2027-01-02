@@ -100,7 +100,7 @@ internal fun UiSnapshot.remoteInfo(): RemoteSessionInfo {
         "relay", "relay-quic" -> "中转"
         else -> null
     }
-    return RemoteSessionInfo(target?.displayName ?: peer?.name ?: auth.tailnet?.peerName ?: auth.peerDeviceId, auth.peerDeviceId,
+    return RemoteSessionInfo(target?.displayName ?: peer?.name ?: auth.tailnet?.peerName?.let(::tailscaleDisplayName) ?: auth.peerDeviceId, auth.peerDeviceId,
         RemotePath(current?.name ?: active?.activeRouteName ?: source.label,
             if (source == RemoteSource.TAILSCALE) tailnetPath?.label ?: "等待实际路径"
             else active?.activePath ?: current?.path ?: "等待实际路径", source, confirmedTransportLabel = transportLabel),

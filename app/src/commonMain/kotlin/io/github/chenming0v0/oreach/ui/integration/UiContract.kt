@@ -95,7 +95,7 @@ data class UiPendingConnection(
 
 internal fun MediaAuthorization.targetDevice(): SavedDevice = SavedDevice(
     id = peerDeviceId,
-    name = tailnet?.peerName ?: peerDeviceId,
+    name = tailnet?.peerName?.let(::tailscaleDisplayName) ?: peerDeviceId,
     profileId = if (source == MediaAuthorizationSource.Tailscale) TAILSCALE_IDENTITY else profileId,
 )
 

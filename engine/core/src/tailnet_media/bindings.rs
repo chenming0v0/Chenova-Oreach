@@ -301,10 +301,7 @@ impl Bindings {
     }
 
     fn scope(&self, state: &Snapshot, generation: u64) -> Option<Scope> {
-        let local = state.self_node.as_ref()?;
-        if !state.logged_in || local.id.is_empty() || state.local_addresses.is_empty() {
-            return None;
-        }
+        let node = responder_node(state).ok()?;
         let mut profiles: Vec<_> = self
             .control
             .upgrade()?
@@ -316,7 +313,7 @@ impl Bindings {
         profiles.sort_unstable();
         (!profiles.is_empty()).then(|| Scope {
             generation,
-            node: local.id.clone(),
+            node,
             addresses: state.local_addresses.clone(),
             profiles,
         })
@@ -453,12 +450,20 @@ impl Proof {
     }
 }
 
-fn connection(
+fn responder_node(state: &Snapshot) -> Result<String> {
+    let local = state.self_node.as_ref().ok_or_else(changed)?;
+    if !state.logged_in || local.id.is_empty() || state.local_addresses.is_empty() {
+        return Err(changed());
+    }
+    Ok(local.id.clone())
+}
+
+fn connection_identity(
     runtime: &Arc<Runtime>,
     generation: u64,
     channel: &Channel,
     reader: &Reader,
-) -> Result<(Identity, Scope)> {
+) -> Result<(Identity, String, Option<Scope>)> {
     let local = channel.socket()?.local_address;
     let identity = Identity::from_source(
         runtime.clone(),
@@ -469,11 +474,38 @@ fn connection(
     identity.require_same_account()?;
     let state = runtime.snapshot()?;
     identity.check_snapshot(&state)?;
-    let scope = runtime
-        .bindings
-        .scope(&state, generation)
-        .ok_or_else(changed)?;
-    Ok((identity, scope))
+    let node = responder_node(&state)?;
+    let scope = runtime.bindings.scope(&state, generation);
+    Ok((identity, node, scope))
+}
+
+fn connection(
+    runtime: &Arc<Runtime>,
+    generation: u64,
+    channel: &Channel,
+    reader: &Reader,
+) -> Result<(Identity, Scope)> {
+    let (identity, _, scope) = connection_identity(runtime, generation, channel, reader)?;
+    Ok((identity, scope.ok_or_else(changed)?))
+}
+
+fn respond_exchange(
+    device: &ornova::Identity,
+    local_node: &str,
+    peer: &str,
+    challenge: &str,
+    has_scope: bool,
+    exchange: impl FnOnce(Response) -> Result<Proof>,
+) -> Result<Option<String>> {
+    let nonce = random_id()?;
+    let answer = exchange(Response {
+        challenge: nonce.clone(),
+        proof: Proof::create(device, local_node, peer, challenge)?,
+    })?;
+    if !has_scope {
+        return Ok(None);
+    }
+    Ok(Some(answer.verify(peer, local_node, &nonce)?))
 }
 
 pub(super) fn respond(
@@ -491,17 +523,23 @@ pub(super) fn respond(
     if bound.port() != DEFAULT_PORT || !valid_id(challenge) {
         return Err(changed());
     }
-    let (identity, scope) = connection(runtime, generation, channel, reader)?;
+    let (identity, node, scope) = connection_identity(runtime, generation, channel, reader)?;
     let peer = &identity.peer_id;
-    let nonce = random_id()?;
-    channel.send(&Response {
-        challenge: nonce.clone(),
-        proof: Proof::create(&runtime.bindings.device, &scope.node, peer, challenge)?,
-    })?;
-    let answer: Proof = reader.receive(READ_TIMEOUT)?;
-    runtime
-        .bindings
-        .remember(&identity, &scope, answer.verify(peer, &scope.node, &nonce)?)
+    let verified = respond_exchange(
+        &runtime.bindings.device,
+        &node,
+        peer,
+        challenge,
+        scope.is_some(),
+        |response| {
+            channel.send(&response)?;
+            reader.receive(READ_TIMEOUT)
+        },
+    )?;
+    if let (Some(scope), Some(device_id)) = (scope, verified) {
+        runtime.bindings.remember(&identity, &scope, device_id)?;
+    }
+    Ok(())
 }
 
 fn query(runtime: &Arc<Runtime>, service: &Service, scope: &Scope, peer: &str) -> Result<()> {

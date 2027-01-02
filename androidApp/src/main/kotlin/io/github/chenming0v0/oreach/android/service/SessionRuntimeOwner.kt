@@ -77,13 +77,16 @@ class SessionRuntimeOwner(private val app: OreachApplication) {
 
     fun hideUi(owner: Any) {
         visibleWindows -= owner
-        if (visibleWindows.isEmpty() && !state.value.running && !state.value.busy) pauseForegroundHosting()
+        if (visibleWindows.isEmpty() && !state.value.running && !state.value.busy &&
+            !app.media.state.value.active && runtime?.media?.state?.value?.retainsResources != true) {
+            pauseForegroundHosting()
+        }
     }
 
     private fun pauseForegroundHosting(force: Boolean = false) {
         val current = runtime
+        if (!force && (app.media.state.value.active || current?.media?.state?.value?.retainsResources == true)) return
         current?.setAutomaticHostingEnabled(false)
-        if (!force && app.media.state.value.active) return
         if (foregroundPause?.isActive == true || (!force && foregroundPause != null)) return
         // 暂停新的自动接入；已批准共享及系统录屏授权可以跨 Activity 离屏继续。
         foregroundPause = scope.launch {

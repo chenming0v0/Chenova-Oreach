@@ -77,7 +77,7 @@ internal class SystemInputInjector(private val context: Context) {
             4 -> {
                 require(action in 0..1) { "键盘动作必须为按下或抬起" }
                 require(modifiers in 0..15 && flags in 0..3) { "键盘修饰位或标志无效" }
-                keys.key(keyCode, action == 1, modifiers, flags, now)?.let(::key)
+                keys.keyFrames(keyCode, action == 1, modifiers, flags, now).forEach(::key)
             }
             5 -> throw IllegalArgumentException("文本事件必须通过 submitText 携带 UTF-8 数据")
             6 -> touch(action, pointerId, x, y, pressure, now)

@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
@@ -163,8 +164,10 @@ fun RemoteWindow(
                 }
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                val media = if (ready) Modifier else Modifier.clearAndSetSemantics { }.focusProperties { canFocus = false }
-                RemoteMediaSlot(options, media.fillMaxSize(), mediaContent)
+                val showSurface = ready && !ui.expanded && !ui.keyboardOpen && !state.minimized && !stopping
+                val media = if (showSurface) Modifier.fillMaxSize()
+                    else Modifier.size(1.dp).alpha(0f).clearAndSetSemantics { }.focusProperties { canFocus = false }
+                RemoteMediaSlot(options, media, mediaContent)
                 if (!ready && !stopping) {
                     DesktopConnectionPane(state.info, connectionStatus ?: runtime.error ?: "正在准备连接",
                         failed = runtime.error != null, onStop = stop, onRetry = onRetry)
@@ -190,6 +193,17 @@ fun RemoteWindow(
                 }
                 if (ready && state.statistics != RemoteStatistics()) {
                     RemotePerformanceStats(state, Modifier.align(Alignment.BottomEnd).guide(GuideTargetIds.SESSION_STATS).padding(end = 14.dp, bottom = 54.dp))
+                }
+            }
+            if (ready && state.info.targetPlatform == "android") {
+                Row(
+                    Modifier.fillMaxWidth().height(44.dp).background(palette.sideBg),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DSecondaryButton("返回", Modifier.width(88.dp), height = 30.dp, onClick = { input.chord("Esc") })
+                    DSecondaryButton("主页", Modifier.width(88.dp), height = 30.dp, onClick = { input.chord("Win") })
+                    DSecondaryButton("多任务", Modifier.width(88.dp), height = 30.dp, onClick = { input.chord("Win+Tab") })
                 }
             }
         }

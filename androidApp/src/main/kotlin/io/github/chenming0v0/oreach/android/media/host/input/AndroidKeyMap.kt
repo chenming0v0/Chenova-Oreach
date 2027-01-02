@@ -114,6 +114,9 @@ internal class AndroidKeyState {
     private val held = linkedMapOf<Long, Held>()
     private var reportedMeta = 0
     private var lockMeta = 0
+    private var winHeld = false
+    private var winUsedForCombo = false
+    private var winDownTime = 0L
 
     val metaState: Int get() = metaFor(held.values)
 
@@ -121,10 +124,38 @@ internal class AndroidKeyState {
         meta or AndroidKeyMap.modifier(key.code) or AndroidKeyMap.sideModifier(key.code)
     }
 
-    fun key(vk: Int, down: Boolean, modifiers: Int, flags: Int, now: Long): Frame? {
-        val code = AndroidKeyMap.keyCode(vk, flags) ?: return null
+    fun key(vk: Int, down: Boolean, modifiers: Int, flags: Int, now: Long): Frame? =
+        keyFrames(vk, down, modifiers, flags, now).lastOrNull()
+
+    fun keyFrames(vk: Int, down: Boolean, modifiers: Int, flags: Int, now: Long): List<Frame> {
         val source = vk.toLong() or ((flags and AndroidKeyMap.EXTENDED).toLong() shl 32)
-        return transition(source, code, down, modifiers, now)
+        if (vk == 0x5b) {
+            if (down) {
+                winHeld = true
+                winUsedForCombo = false
+                winDownTime = now
+                return emptyList()
+            } else {
+                val fireHome = winHeld && !winUsedForCombo
+                val downTime = winDownTime
+                winHeld = false
+                winUsedForCombo = false
+                winDownTime = 0L
+                if (!fireHome) return emptyList()
+                val meta = metaState
+                return listOf(
+                    Frame(source, K.KEYCODE_HOME, true, downTime, now, 0, meta),
+                    Frame(source, K.KEYCODE_HOME, false, downTime, now, 0, meta),
+                )
+            }
+        }
+        val code = if (vk == 0x09 && (winHeld || (modifiers and 8) != 0)) {
+            if (down) winUsedForCombo = true
+            K.KEYCODE_APP_SWITCH
+        } else {
+            AndroidKeyMap.keyCode(vk, flags) ?: return emptyList()
+        }
+        return listOfNotNull(transition(source, code, down, modifiers, now))
     }
 
     fun mouseButton(button: Int, code: Int, down: Boolean, now: Long): Frame? =
@@ -160,6 +191,9 @@ internal class AndroidKeyState {
 
     fun releaseAll(now: Long): List<Frame> {
         reportedMeta = 0
+        winHeld = false
+        winUsedForCombo = false
+        winDownTime = 0L
         val remaining = held.toMutableMap()
         return held.keys.toList().asReversed().map { source ->
             val key = remaining.remove(source)!!

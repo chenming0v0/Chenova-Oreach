@@ -132,8 +132,18 @@ impl Running {
             self.context.media_id.0, self.context.generation.0, self.role,
             error.code, error.stage, error.upstream_code, error.retryable), true);
         error.detail = error.detail.chars().take(512).collect();
-        self.state.lock().unwrap().snapshot.error = Some(error.clone());
-        self.publish(MediaEventKind::Error { error });
+        let replace = {
+            let mut state = self.state.lock().unwrap();
+            let replace =
+                should_replace_error(state.snapshot.error.as_ref(), state.snapshot.phase, &error);
+            if replace {
+                state.snapshot.error = Some(error.clone());
+            }
+            replace
+        };
+        if replace {
+            self.publish(MediaEventKind::Error { error });
+        }
     }
     pub fn backend_event(&self, event: BackendEvent) {
         if matches!(
@@ -271,6 +281,32 @@ impl Running {
         }
     }
 }
+fn is_cancelled_error(code: MediaErrorCode) -> bool {
+    matches!(
+        code,
+        MediaErrorCode::Cancelled | MediaErrorCode::PairingCancelled
+    )
+}
+
+fn should_replace_error(
+    existing: Option<&MediaError>,
+    phase: MediaPhase,
+    incoming: &MediaError,
+) -> bool {
+    let Some(existing) = existing else {
+        return true;
+    };
+    let existing_cancelled = is_cancelled_error(existing.code);
+    let incoming_cancelled = is_cancelled_error(incoming.code);
+    if existing_cancelled && !incoming_cancelled {
+        return true;
+    }
+    if incoming_cancelled {
+        return false;
+    }
+    !matches!(phase, MediaPhase::Stopping | MediaPhase::Closed)
+}
+
 pub(crate) fn empty_statistics() -> MediaStatistics {
     MediaStatistics {
         frames_received: 0,
@@ -289,5 +325,52 @@ pub(crate) fn empty_statistics() -> MediaStatistics {
         decoder_name: None,
         encoder_name: None,
         audio_source: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn err(code: MediaErrorCode, stage: MediaStage) -> MediaError {
+        failure(code, stage, "test")
+    }
+
+    #[test]
+    fn preserves_non_cancelled_error_against_cancelled_and_stopping_errors() {
+        let root = err(MediaErrorCode::Unsupported, MediaStage::Pairing);
+        let cancelled = err(MediaErrorCode::Cancelled, MediaStage::Request);
+        let later_io = err(MediaErrorCode::Io, MediaStage::Stop);
+
+        assert!(should_replace_error(
+            None,
+            MediaPhase::Negotiating,
+            &cancelled
+        ));
+        assert!(!should_replace_error(
+            Some(&root),
+            MediaPhase::Negotiating,
+            &cancelled
+        ));
+        assert!(!should_replace_error(
+            Some(&root),
+            MediaPhase::Stopping,
+            &cancelled
+        ));
+        assert!(!should_replace_error(
+            Some(&root),
+            MediaPhase::Stopping,
+            &later_io
+        ));
+        assert!(!should_replace_error(
+            Some(&root),
+            MediaPhase::Closed,
+            &later_io
+        ));
+        assert!(should_replace_error(
+            Some(&cancelled),
+            MediaPhase::Stopping,
+            &root
+        ));
     }
 }

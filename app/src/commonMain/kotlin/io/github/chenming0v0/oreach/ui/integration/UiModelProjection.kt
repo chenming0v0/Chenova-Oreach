@@ -38,13 +38,13 @@ fun UiSnapshot.phoneDevices(): List<PhoneDevice> = displayDevices().map {
         else -> DeviceOs.Unknown
     },
         it.online, via = it.sourceKeys, did = it.device.id,
-        profileId = it.device.profileId, platform = it.platform, local = it.local, assistanceUnknown = it.accepting == null,
+        profileId = it.device.profileId, platform = it.platform, local = it.local, assistanceUnknown = false,
         accepting = it.accepting, memberKeys = it.memberKeys, ownerAccount = it.device.ownerAccount, ownerInstance = it.device.ownerInstance)
 }
 fun UiSnapshot.desktopDevices(): List<DesktopDevice> = displayDevices().map {
     DesktopDevice(it.key, it.displayName, when (it.platform) { "windows" -> "win"; "android" -> "android"; else -> "unknown" },
         it.online, via = it.sourceKeys, did = it.device.id, profileId = it.device.profileId,
-        local = it.local, assistanceUnknown = it.accepting == null, accepting = it.accepting,
+        local = it.local, assistanceUnknown = false, accepting = it.accepting,
         memberKeys = it.memberKeys, ownerAccount = it.device.ownerAccount, ownerInstance = it.device.ownerInstance)
 }
 private fun ConnectionRoute.optionDescription(expired: Boolean): String {

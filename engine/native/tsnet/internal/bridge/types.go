@@ -116,6 +116,7 @@ type HandleResult struct {
 type LocalNode struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	OS   string `json:"os,omitempty"`
 }
 
 type Snapshot struct {
@@ -131,6 +132,7 @@ type Snapshot struct {
 type Peer struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
+	OS          string   `json:"os,omitempty"`
 	Addresses   []string `json:"addresses"`
 	Online      bool     `json:"online"`
 	SameAccount bool     `json:"same_account"`

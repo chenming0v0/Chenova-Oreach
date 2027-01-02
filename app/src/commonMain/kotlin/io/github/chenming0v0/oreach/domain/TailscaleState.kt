@@ -28,7 +28,7 @@ internal fun String.isOrnovaDeviceId() = ornovaDeviceIdPattern.matches(this)
 
 data class TailscalePeer(val id: String, val name: String, val addresses: List<String>, val online: Boolean,
     val path: String, val latency: LatencySample?, val targetIp: String?, val sameAccount: Boolean? = null,
-    val ornovaDeviceId: String? = null)
+    val ornovaDeviceId: String? = null, val os: String = "")
 
 data class TailscaleState(
     val initialized: Boolean = false, val loggedIn: Boolean = false, val displayName: String = "",
@@ -88,7 +88,8 @@ internal fun readTailscale(value: JsonObject, previous: TailscaleState, now: Lon
                 else -> null
             },
             ornovaDeviceId = (peer["ornova_device_id"] as? JsonPrimitive)?.takeIf { it.isString }
-                ?.content?.takeIf { it.isOrnovaDeviceId() })
+                ?.content?.takeIf { it.isOrnovaDeviceId() },
+            os = peer.text("os").orEmpty())
     }
     val url = value.text("login_url")?.takeIf { it.isNotBlank() }
     if (url != null && !url.startsWith("https://")) throw InputFailure("invalid_response")

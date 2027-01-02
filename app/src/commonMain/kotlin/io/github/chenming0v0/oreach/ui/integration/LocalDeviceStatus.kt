@@ -25,5 +25,3 @@ fun UiSnapshot.localTailnetStatus(): String = when {
     tailnetHost.listening && media.platform.hostAvailable -> "TS 已联网 · 同账号可远控"
     else -> "TS 已联网 · 正在准备远控"
 }
-
-const val TAILNET_PEER_READINESS = "TS 组网在线，远控状态待确认。请在对端打开辰夕易达后尝试连接。"
