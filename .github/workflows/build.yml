@@ -297,7 +297,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
       - name: 从本轮便携目录生成安装器
-        uses: chenming0v0/Chenova-Installer@18d340037c219c87314b818fbe61bac2d1d41198
+        uses: chenming0v0/Chenova-Installer@5501079a08c7f80fb782234b94f7f03bf7b68e01
         with:
           image: build/beta-image/ChenovaOreachControl
           version: ${{ env.VERSION }}
