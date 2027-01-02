@@ -4,7 +4,8 @@ from copy import deepcopy
 from itertools import product
 from pathlib import Path
 import unittest
-from check_mode_probe import IMPLEMENTATION, SAMPLE_IMPLEMENTATION, SAMPLE_SOURCE, MODES, verify_diagnostic, verify_sources
+from check_mode_probe import (IMPLEMENTATION, HARDWARE_IMPLEMENTATION, SAMPLE_IMPLEMENTATION,
+                              SAMPLE_SOURCE, MODES, verify_diagnostic, verify_sources)
 
 
 def sample_result():
@@ -180,6 +181,59 @@ class RealConfigProbeTests(unittest.TestCase):
         verify_diagnostic(value)
         with self.assertRaises(AssertionError):
             verify_diagnostic(value, require_software=True)
+
+
+
+def hardware_result(codec='hevc', width=1920, height=1080):
+    value = config_result()
+    sample = 'k_HEVCMainTestFrame' if codec == 'hevc' else 'k_AV1Main8TestFrame'
+    value.update(version=3, implementation=HARDWARE_IMPLEMENTATION, codec=codec,
+                 selection='force_hardware', sample_source=SAMPLE_SOURCE.rsplit(':', 1)[0] + ':' + sample)
+    for row in value['modes']:
+        row.update(codec=codec, width=width, height=height, hardware=True, backend='D3D11VA')
+    return value
+
+
+class HardwareCodecProbeTests(unittest.TestCase):
+    def test_each_codec_has_its_own_eight_bit_sample_and_exact_size(self):
+        for codec in ('hevc', 'av1'):
+            result = verify_diagnostic(hardware_result(codec))
+            self.assertEqual(result['codec'], codec)
+            self.assertEqual(result['configured_fps'], [30, 60, 90, 120, 144])
+            self.assertTrue(result['available'])
+            self.assertFalse(result['throughput_measured'])
+
+    def test_advanced_software_or_wrong_sample_cannot_claim_hardware(self):
+        for codec in ('hevc', 'av1'):
+            for key, bad in [('hardware', False), ('bit_depth', 10), ('hdr', True), ('width', 1280)]:
+                value = hardware_result(codec); value['modes'][1][key] = bad
+                with self.assertRaises(AssertionError):
+                    verify_diagnostic(value)
+            value = hardware_result(codec); value['sample_source'] = SAMPLE_SOURCE
+            with self.assertRaises(AssertionError):
+                verify_diagnostic(value)
+            with self.assertRaises(AssertionError):
+                verify_diagnostic(hardware_result(codec), require_software=True)
+
+    def test_failed_exact_hardware_configuration_is_not_a_supported_mode(self):
+        value = hardware_result()
+        value['modes'][2].update(fps_configure_accepted=False,
+                                reason='exact_hardware_decoder_configuration_failed')
+        value['published_max_fps'] = 60
+        result = verify_diagnostic(value)
+        self.assertEqual(result['configured_fps'], [30, 60, 120, 144])
+        self.assertEqual(result['published_max_fps'], 60)
+        value['modes'][2]['fps_configure_accepted'] = True
+        with self.assertRaises(AssertionError):
+            verify_diagnostic(value)
+
+    def test_formal_sink_preserves_selected_codec_on_rebuild(self):
+        root = Path(__file__).resolve().parents[3]
+        video = (root / 'engine/client/windows/native/moonlight_video.cpp').read_text(encoding='utf-8')
+        for token in ('OREACH_MEDIA_CODEC_HEVC', 'OREACH_MEDIA_CODEC_AV1', 'f.bit_depth==8 && f.hdr==0',
+                      'VIDEO_FORMAT_H265', 'VIDEO_FORMAT_AV1_MAIN8', 'StreamingPreferences::VDS_FORCE_HARDWARE',
+                      'decoder_hardware_mode(*decoder', 'decoder=create();bridge_->requestIdr()'):
+            self.assertIn(token, video)
 
 
 if __name__ == '__main__':

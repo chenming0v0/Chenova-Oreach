@@ -132,18 +132,22 @@ void validate_configuration(Client& c,const Json& j) {
     require(c.stream.height%2==0,-2,9,"上游要求视频高度为偶数");
     c.stream.fps=number(options,"fps",1,240); c.stream.bitrate=number(options,"bitrate_kbps",1,INT_MAX);
     c.stream.packetSize=number(options,"packet_size",256,1024); require(c.stream.packetSize%16==0,-2,5,"媒体包必须16字节对齐");
-    int depth=number(options,"bit_depth",8,10); require(depth==8||depth==10,-2,9,"色深无效");
-    bool hdr=options["hdr"].get<bool>(); require(!hdr||depth==10,-2,9,"HDR要求10bit");
+    int depth=number(options,"bit_depth",8,8); require(depth==8,-2,9,"当前只协商8bit SDR");
+    bool hdr=options["hdr"].get<bool>(); require(!hdr,-2,9,"当前只协商8bit SDR");
     auto codec=string(options,"codec",16),audio=string(options,"audio",16);
-    if(codec=="h264") { require(depth==8&&!hdr,-3,9,"H264要求8bit SDR"); c.stream.supportedVideoFormats=VIDEO_FORMAT_H264; }
-    else if(codec=="hevc") c.stream.supportedVideoFormats=depth==10?VIDEO_FORMAT_H265_MAIN10:VIDEO_FORMAT_H265;
-    else if(codec=="av1") c.stream.supportedVideoFormats=depth==10?VIDEO_FORMAT_AV1_MAIN10:VIDEO_FORMAT_AV1_MAIN8;
+    if(codec=="h264") c.stream.supportedVideoFormats=VIDEO_FORMAT_H264;
+    else if(codec=="hevc") c.stream.supportedVideoFormats=VIDEO_FORMAT_H265;
+    else if(codec=="av1") c.stream.supportedVideoFormats=VIDEO_FORMAT_AV1_MAIN8;
     else throw Failure(-3,9,"视频格式未实现");
     bool supported=false; require(offer["codecs"].is_array(),-2,9,"codec能力无效");
     for(const auto& cap:offer["codecs"]) {
         keys(cap,{"codec","max_width","max_height","max_fps","bit_depths","hdr","hardware","implementation"});
-        if(cap["codec"]==codec && cap["max_width"].get<uint32_t>()>=(unsigned)c.stream.width && cap["max_height"].get<uint32_t>()>=(unsigned)c.stream.height && cap["max_fps"].get<uint32_t>()>=(unsigned)c.stream.fps && (!hdr||cap["hdr"].get<bool>()))
-            for(const auto& bit:cap["bit_depths"]) if(bit==depth) supported=true;
+        const bool advanced=codec=="hevc"||codec=="av1";
+        const bool mode_matches=advanced
+            ? cap["max_width"].get<uint32_t>()==(unsigned)c.stream.width && cap["max_height"].get<uint32_t>()==(unsigned)c.stream.height && cap["max_fps"].get<uint32_t>()==(unsigned)c.stream.fps && cap["hardware"].get<bool>()
+            : cap["max_width"].get<uint32_t>()>=(unsigned)c.stream.width && cap["max_height"].get<uint32_t>()>=(unsigned)c.stream.height && cap["max_fps"].get<uint32_t>()>=(unsigned)c.stream.fps;
+        if(cap["codec"]==codec && mode_matches && !cap["hdr"].get<bool>())
+            for(const auto& bit:cap["bit_depths"]) if(bit==8) supported=true;
     }
     require(supported,-3,9,"流配置超出host codec能力");
     require(audio=="muted"||audio=="stereo"||audio=="surround51"||audio=="surround71",-3,12,"音频模式无效");

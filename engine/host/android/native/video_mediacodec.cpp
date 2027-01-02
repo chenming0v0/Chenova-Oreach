@@ -8,11 +8,26 @@ int active_hevc_mode=1,active_av1_mode=1;
 bool last_encoder_probe_supported_ref_frames_invalidation=false;
 std::array<bool,3> last_encoder_probe_supported_yuv444_for_codec{},last_encoder_probe_supported_dynamic_range_for_codec{},last_encoder_probe_supported_dynamic_range_yuv444_for_codec{};
 probed_codec_modes_t &probed_codec_modes(){static probed_codec_modes_t modes;return modes;}
-void reset_encoder_probe_results(){probed_codec_modes()={};active_hevc_mode=active_av1_mode=1;}
+void reset_encoder_probe_results(){probed_codec_modes()={};active_hevc_mode=active_av1_mode=1;last_encoder_probe_supported_yuv444_for_codec.fill(false);last_encoder_probe_supported_dynamic_range_for_codec.fill(false);last_encoder_probe_supported_dynamic_range_yuv444_for_codec.fill(false);}
 int probe_encoders(){
   auto h=oreach::android_host::active_host();reset_encoder_probe_results();
   if(!h||!h->authorized()||!h->capabilities.value("available",false))return -1;
-  for(const auto &codec:h->capabilities.at("codecs"))if(codec.at("codec")=="h264")probed_codec_modes().h264=true;
+  bool hevc_sdr8=false,av1_sdr8=false;
+  auto filtered=oreach::android_host::Json::array();
+  for(const auto &cap:h->capabilities.at("codecs")) {
+    const auto name=cap.value("codec",std::string{});
+    if(name=="h264") {probed_codec_modes().h264=true;filtered.push_back(cap);}
+    else if(name=="hevc"||name=="av1") {
+      const auto depths=cap.value("bit_depths",oreach::android_host::Json::array());
+      if(!cap.value("hardware",false)||cap.value("hdr",true)||!depths.is_array()||depths!=oreach::android_host::Json::array({8}))continue;
+      if(name=="hevc")hevc_sdr8=true;
+      else av1_sdr8=true;
+      filtered.push_back(cap);
+    }
+  }
+  h->capabilities["codecs"]=std::move(filtered);
+  active_hevc_mode=hevc_sdr8?2:1;
+  active_av1_mode=av1_sdr8?2:1;
   return probed_codec_modes().h264?0:-1;
 }
 void capture(safe::mail_t mailbox,config_t config,stream::session_t *channel){
@@ -25,7 +40,7 @@ void capture(safe::mail_t mailbox,config_t config,stream::session_t *channel){
       require(h->stream_accepted&&!h->stream_configuring,-8,9,"Android stream configuration not accepted");
       accepted=h->accepted_stream;
     }
-    require(h->authorized()&&config.videoFormat==format_h264&&config.width==accepted.width&&config.height==accepted.height&&
+    require(h->authorized()&&oreach::android_host::codec_for_format(config.videoFormat)==accepted.codec&&config.width==accepted.width&&config.height==accepted.height&&
       config.framerate==accepted.fps&&config.bitrate==accepted.encoder_bitrate_kbps,-3,9,"Android video configuration mismatch");
     Env env(h->vm);
     // 输入坐标先保留视频像素坐标，壳按真实捕获区域去除 letterbox 并映射到默认显示。

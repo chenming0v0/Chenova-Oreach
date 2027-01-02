@@ -169,9 +169,9 @@ impl WindowsHost {
             return None;
         }
         let seen = control.observation.as_ref()?.lock().unwrap();
-        let encoder = seen.ready_encoder().ok()??;
+        let encoders = seen.ready_encoders().ok()?;
         let mut ready = control.ready.clone()?;
-        ready.offer.codecs = codecs(&encoder);
+        ready.offer.codecs = encoders.iter().flat_map(codecs).collect();
         Some(ready)
     }
     /// 本机诊断不包含客户端证书或完整日志；供云端生命周期证据采集。
@@ -477,9 +477,16 @@ impl Worker {
     }
     fn finish_ready(&mut self, display: DisplayInfo) -> MediaResult<HostPrepared> {
         let session = self.session.as_ref().unwrap();
-        let encoder = session.process.ready(&session.request.endpoint, || {
+        session.process.ready(&session.request.endpoint, || {
             self.check(&session.request.lease, Some(&session.operation), false)
         })?;
+        let encoders = session
+            .process
+            .observation
+            .lock()
+            .unwrap()
+            .modes
+            .ready_all();
         native::normal_desktop()?;
         self.initialize_stream()?;
         let context = session.request.context.clone();
@@ -501,7 +508,7 @@ impl Worker {
                     app_name: "Desktop".into(),
                 },
                 display,
-                codecs: codecs(&encoder),
+                codecs: encoders.iter().flat_map(codecs).collect(),
                 input: input_capabilities(session.request.options.allow_input),
                 audio: session.audio.clone(),
             },

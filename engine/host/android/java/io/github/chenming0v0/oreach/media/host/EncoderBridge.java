@@ -33,12 +33,14 @@ public final class EncoderBridge implements AutoCloseable {
     private Surface surface;
     private Thread drain;
     private String name;
+    private String videoCodec = "h264";
     private boolean hardware;
     private MediaCodecInfo selected;
     private int width, height, fps;
     private volatile int bitrateBps;
     private volatile long firstIdrPts = -1, firstIdrAtNanos;
     private volatile MediaFormat outputFormat;
+    private String actualOutputMime;
     private MediaFormat observedFormat;
     private Object previousOutputFps, previousOutputBitrate;
     private boolean parametersChanged, freshFps, freshBitrate;
@@ -49,29 +51,35 @@ public final class EncoderBridge implements AutoCloseable {
     }
     public EncoderBridge(long handle) { this.handle = handle; }
     public String name() { return name; }
+    public String codec() { return videoCodec; }
     public boolean hardware() { return hardware; }
     public MediaCodecInfo codecInfo() { return selected; }
     public Surface inputSurface() { return surface; }
     public long instanceId() { return instance; }
     public Surface configure(int width, int height, int fps, int encoderBitrateKbps, String requiredName) throws Exception {
+        return configure(width, height, fps, encoderBitrateKbps, requiredName, "h264");
+    }
+    public Surface configure(int width, int height, int fps, int encoderBitrateKbps, String requiredName, String videoCodec) throws Exception {
+        EncoderSelection.mime(videoCodec);
         if (codec != null || drain != null) throw new IllegalStateException("编码器实例只能配置一次");
         int bps = EncoderSelection.bitrateBps(encoderBitrateKbps);
         Exception last = null;
-        for (MediaCodecInfo info : EncoderSelection.candidates(width, height, fps, bps, requiredName)) {
+        for (MediaCodecInfo info : EncoderSelection.candidates(videoCodec, width, height, fps, bps, requiredName)) {
             MediaCodec candidate = null;
             Surface candidateSurface = null;
             try {
-                MediaFormat format = format(info, width, height, fps, bps);
+                MediaFormat format = format(info, videoCodec, width, height, fps, bps);
                 candidate = MediaCodec.createByCodecName(info.getName());
                 candidate.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
                 candidateSurface = candidate.createInputSurface();
                 candidate.start();
                 MediaCodecInfo actual = candidate.getCodecInfo();
-                if (!EncoderSelection.supports(actual, width, height, fps, bps)) throw new IllegalStateException("实际编码器不支持请求模式");
+                if (!EncoderSelection.supports(actual, videoCodec, width, height, fps, bps)) throw new IllegalStateException("实际编码器不支持请求模式");
                 codec = candidate; surface = candidateSurface; selected = actual; name = actual.getName();
                 hardware = EncoderSelection.hardware(actual);
                 this.width = width; this.height = height; this.fps = fps; bitrateBps = bps;
-                running.set(true); drain = new Thread(this::drainLoop, "oreach-avc-drain"); drain.start();
+                this.videoCodec = videoCodec;
+                running.set(true); drain = new Thread(this::drainLoop, "oreach-" + videoCodec + "-drain"); drain.start();
                 return surface;
             } catch (Exception ex) {
                 last = ex;
@@ -79,10 +87,14 @@ public final class EncoderBridge implements AutoCloseable {
                 if (candidate != null) candidate.release();
             }
         }
-        throw new IllegalStateException("没有 H264 Surface 编码器接受请求的尺寸、帧率与码率", last);
+        throw new IllegalStateException("没有 " + videoCodec + " Surface 编码器接受请求的尺寸、帧率与码率", last);
     }
     static MediaFormat format(MediaCodecInfo info, int width, int height, int fps, int bps) {
-        MediaFormat format = MediaFormat.createVideoFormat("video/avc", width, height);
+        return format(info, "h264", width, height, fps, bps);
+    }
+    static MediaFormat format(MediaCodecInfo info, String videoCodec, int width, int height, int fps, int bps) {
+        String mime = EncoderSelection.mime(videoCodec);
+        MediaFormat format = MediaFormat.createVideoFormat(mime, width, height);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         format.setInteger(MediaFormat.KEY_BIT_RATE, bps);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
@@ -97,8 +109,8 @@ public final class EncoderBridge implements AutoCloseable {
         format.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709);
         format.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
         format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED);
-        format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
-        if (info.getCapabilitiesForType("video/avc").getEncoderCapabilities()
+        format.setInteger(MediaFormat.KEY_PROFILE, EncoderSelection.profile(videoCodec));
+        if (info.getCapabilitiesForType(mime).getEncoderCapabilities()
                 .isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR))
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         return format;
@@ -115,7 +127,7 @@ public final class EncoderBridge implements AutoCloseable {
     public void setBitrate(int bps) {
         synchronized (codecLock) {
             if (!running.get() || failure != null) throw new IllegalStateException("编码器不可用", failure);
-            if (bps <= 0 || bps > EncoderSelection.MAX_BITRATE_BPS || !EncoderSelection.supports(selected, width, height, fps, bps))
+            if (bps <= 0 || bps > EncoderSelection.MAX_BITRATE_BPS || !EncoderSelection.supports(selected, videoCodec, width, height, fps, bps))
                 throw new IllegalArgumentException("编码目标码率超出实际编码器范围");
             Bundle values = new Bundle(); values.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps);
             codec.setParameters(values);
@@ -129,7 +141,7 @@ public final class EncoderBridge implements AutoCloseable {
         }
     }
     public JSONObject observation() throws Exception {
-        JSONObject value = new JSONObject().put("encoder_instance", instance).put("encoder_name", name)
+        JSONObject value = new JSONObject().put("encoder_instance", instance).put("encoder_name", name).put("codec", videoCodec)
                 .put("hardware", hardware).put("width", width).put("height", height).put("fps", fps)
                 .put("encoder_bitrate_kbps", bitrateBps / 1000).put("configured", codec != null && running.get() && failure == null)
                 .put("max_fps_to_encoder", Build.VERSION.SDK_INT >= 29 ? (float) fps : JSONObject.NULL)
@@ -137,6 +149,7 @@ public final class EncoderBridge implements AutoCloseable {
                 .put("first_idr_pts_us", firstIdrPts >= 0 ? firstIdrPts : JSONObject.NULL)
                 .put("first_idr_monotonic_ns", firstIdrAtNanos > 0 ? firstIdrAtNanos : JSONObject.NULL);
         synchronized (codecLock) {
+            value.put("output_mime", actualOutputMime == null ? JSONObject.NULL : actualOutputMime);
             value.put("output_width", observedNumber(observedFormat, MediaFormat.KEY_WIDTH));
             value.put("output_height", observedNumber(observedFormat, MediaFormat.KEY_HEIGHT));
             value.put("output_frame-rate", freshFps ? observedNumber(observedFormat, MediaFormat.KEY_FRAME_RATE) : JSONObject.NULL);
@@ -149,9 +162,9 @@ public final class EncoderBridge implements AutoCloseable {
         try { return format.getInteger(key); }
         catch (ClassCastException error) { return format.getFloat(key); }
     }
-    private static AvcAccessUnits parameters(MediaFormat format) {
-        AvcAccessUnits avc = new AvcAccessUnits();
-        if (format != null) for (String key : new String[]{"csd-0", "csd-1"})
+    private EncodedAccessUnits parameters(MediaFormat format) {
+        EncodedAccessUnits avc = new EncodedAccessUnits(videoCodec);
+        if (format != null) for (String key : new String[]{"csd-0", "csd-1", "csd-2"})
             if (format.containsKey(key)) avc.configuration(copy(format.getByteBuffer(key)));
         return avc;
     }
@@ -159,7 +172,7 @@ public final class EncoderBridge implements AutoCloseable {
         ByteBuffer value = source.duplicate(); byte[] bytes = new byte[value.remaining()]; value.get(bytes); return bytes;
     }
     private void drainLoop() {
-        AvcAccessUnits avc = new AvcAccessUnits();
+        EncodedAccessUnits avc = new EncodedAccessUnits(videoCodec);
         List<byte[]> codecConfigurations = new ArrayList<>();
         ByteArrayOutputStream partial = new ByteArrayOutputStream(); long partialPts = -1;
         boolean waitingIdr = true; long lastPts = -1;
@@ -179,6 +192,9 @@ public final class EncoderBridge implements AutoCloseable {
                     int index = codec.dequeueOutputBuffer(info, 10_000);
                     if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         outputFormat = codec.getOutputFormat();
+                        EncoderSelection.validateOutput(outputFormat, videoCodec, width, height);
+                        actualOutputMime = outputFormat.containsKey(MediaFormat.KEY_MIME)
+                                ? outputFormat.getString(MediaFormat.KEY_MIME) : null;
                         observedFormat = outputFormat;
                         freshFps = !parametersChanged || !java.util.Objects.equals(previousOutputFps,
                                 observedNumber(outputFormat, MediaFormat.KEY_FRAME_RATE));
@@ -215,7 +231,7 @@ public final class EncoderBridge implements AutoCloseable {
                         if (Arrays.equals(codecConfigurations.get(n), bytes)) codecConfigurations.remove(n);
                     codecConfigurations.add(bytes.clone());
                 }
-                AvcAccessUnits.Unit unit = avc.normalize(bytes, configuration);
+                AvcAccessUnits.Unit unit = avc.normalize(bytes, configuration, (flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0);
                 if (unit == null) continue;
                 if (pts <= lastPts) pts = lastPts + 1;
                 lastPts = pts;

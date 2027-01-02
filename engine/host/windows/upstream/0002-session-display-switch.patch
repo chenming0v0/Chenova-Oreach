@@ -359,7 +359,7 @@
 +    std::shared_ptr<bitrate_request_t> bitrate_request;
 +    std::condition_variable bitrate_changed;
 +    std::atomic<bool> bitrate_waiting {false};
-@@ -129,0 +140 @@
+@@ -129,0 +140,1 @@
 +        response["live_bitrate"] = true;
 @@ -130,0 +142,23 @@
 +      }
@@ -404,15 +404,15 @@
 +    }
 +    request->done = true;
 +    bitrate_changed.notify_one();
-@@ -282,0 +335 @@
+@@ -282,0 +335,1 @@
 +      {"audio_budget", (config.audio.flags[audio::config_t::HIGH_QUALITY] ? 256 : 96) * config.audio.channels},
 --- a/src/nvenc/nvenc_encoder.h
 +++ b/src/nvenc/nvenc_encoder.h
-@@ -56,0 +57 @@
+@@ -56,0 +57,1 @@
 +    virtual bool set_live_bitrate(int kbps) = 0;
 --- a/src/nvenc/nvenc_base.h
 +++ b/src/nvenc/nvenc_base.h
-@@ -74,0 +75 @@
+@@ -74,0 +75,1 @@
 +    bool set_live_bitrate(int kbps) override;
 @@ -93,0 +95,4 @@
 +
@@ -449,7 +449,7 @@
 +    oreach_observed.bitrate_bps = bps;
 --- a/src/video.h
 +++ b/src/video.h
-@@ -632 +632,2 @@
+@@ -632,1 +632,2 @@
 -    std::vector<replace_t> *replacements = nullptr;  ///< Optional encoded-byte substitutions applied before packetization.
 +    // 已入队的关键帧自己持有参数集，编码器换档后仍可安全发送。
 +    std::vector<std::pair<std::string, std::string>> replacements;
@@ -467,15 +467,15 @@
 @@ -626,0 +627,2 @@
 +
 +    bool set_live_bitrate(int kbps) { return device->nvenc->set_live_bitrate(kbps); }
-@@ -2143 +2145,3 @@
+@@ -2143,1 +2145,3 @@
 -      packet->replacements = &session.replacements;
 +      if (packet->is_idr()) {
 +        for (const auto &rule : session.replacements) packet->replacements.emplace_back(rule.old, rule._new);
 +      }
-@@ -2715 +2719 @@
+@@ -2715,1 +2719,1 @@
 -      const config_t &config, int width, int height, std::unique_ptr<platf::encode_device_t> device, stream::session_t *channel_data) {
 +      config_t config, int width, int height, std::unique_ptr<platf::encode_device_t> device, stream::session_t *channel_data) {
-@@ -2717,0 +2722 @@
+@@ -2717,0 +2722,1 @@
 +    config.bitrate = stream::video_protection(*channel_data)->current_kbps();
 @@ -2733,0 +2739,33 @@
 +  }
@@ -511,11 +511,168 @@
 +      });
 +    }
 +    if (protection.tune(set_encoder)) session->request_idr_frame();
-@@ -2802,0 +2841 @@
+@@ -2802,0 +2841,1 @@
 +    std::shared_ptr<platf::img_t> latest_image;
-@@ -2825,0 +2865 @@
+@@ -2825,0 +2865,1 @@
 +          latest_image = img;
-@@ -2849,0 +2890 @@
+@@ -2849,0 +2890,1 @@
 +      tune_stream_bitrate(session, config, *disp, encoder, latest_image.get(), channel_data);
-@@ -3135,0 +3177 @@
+@@ -3135,0 +3177,1 @@
 +          tune_stream_bitrate(pos->session, ctx->config, *disp, encoder, captured_image ? captured_image.get() : img.get(), ctx->channel_data);
+--- a/src/oreach_stream_change.cpp
++++ b/src/oreach_stream_change.cpp
+@@ -101,5 +101,5 @@
+     bool options_valid(const json &o) {
+       if (!fields(o, {"width", "height", "fps", "bitrate_kbps", "codec", "bit_depth", "hdr", "audio", "packet_size"})) return false;
+-      if (!positive(o.at("width")) || o.at("width") > 8192 || !positive(o.at("height")) || o.at("height") > 8192 || o.at("codec") != "h264" ||
++      if (!positive(o.at("width")) || o.at("width") > 8192 || !positive(o.at("height")) || o.at("height") > 8192 || (o.at("codec") != "h264" && o.at("codec") != "hevc" && o.at("codec") != "av1") ||
+           o.at("bit_depth") != 8 || o.at("hdr") != false || !positive(o.at("fps")) ||
+           !positive(o.at("bitrate_kbps")) || !positive(o.at("packet_size"))) return false;
+@@ -112,4 +112,7 @@
+       video::config_t candidate {};
+       candidate.width = o.at("width").get<int>(); candidate.height = o.at("height").get<int>(); candidate.framerate = static_cast<int>(fps);
++      candidate.videoFormat = o.at("codec") == "av1" ? video::format_av1 :
++        o.at("codec") == "hevc" ? video::format_hevc : video::format_h264;
++      if (current->options.at("codec") != o.at("codec")) return false;
+       return oreach::supports(candidate);
+     }
+@@ -328,9 +331,9 @@
+       if (o.at("width") != config.monitor.width || o.at("height") != config.monitor.height || o.at("fps") != config.monitor.framerate ||
+           o.at("bitrate_kbps") != config.oreach_rtsp_budget_kbps || o.at("packet_size") != config.packetsize ||
+-          config.monitor.videoFormat != 0 || config.monitor.dynamicRange != 0 || config.audio.channels != current->audio_channels || config.audio.mask != current->audio_mask) return 0;
++          o.at("codec") != oreach::codec_name(config.monitor.videoFormat) || config.monitor.dynamicRange != 0 || config.audio.channels != current->audio_channels || config.audio.mask != current->audio_mask) return 0;
+       permit = transaction->request.at("permit_id");
+       stream_revision = transaction->request.at("to_stream_revision").get<std::uint64_t>();
+     }
+-    json options = {{"width", config.monitor.width}, {"height", config.monitor.height}, {"fps", config.monitor.framerate},
++    json options = {{"codec", oreach::codec_name(config.monitor.videoFormat)}, {"width", config.monitor.width}, {"height", config.monitor.height}, {"fps", config.monitor.framerate},
+       {"audio_budget", (config.audio.flags[audio::config_t::HIGH_QUALITY] ? 256 : 96) * config.audio.channels},
+       {"bitrate_kbps", config.oreach_rtsp_budget_kbps}, {"packet_size", config.packetsize}, {"encoder_bitrate_kbps", config.monitor.bitrate}};
+@@ -371,4 +374,10 @@
+       {"actual", {{"width", optional(actual.width)}, {"height", optional(actual.height)}, {"fps_num", optional(actual.fps_num)},
+         {"fps_den", optional(actual.fps_den)}, {"encoder_bitrate_bps", optional(actual.bitrate_bps)}}}, {"first_idr_pts_us", nullptr}};
++    if (current->options.at("codec") != oreach::codec_name(config.videoFormat)) {
++      current->failed = true;
++      current->observation = nullptr;
++      event("failed", *current);
++      return;
++    }
+     event("configured", *current, current->observation);
+   }
+--- a/src/oreach_stream_modes.h
++++ b/src/oreach_stream_modes.h
+@@ -6,4 +6,5 @@
+ #include <map>
+ #include <vector>
++#include <tuple>
+ #include <nlohmann/json.hpp>
+ #include "logging.h"
+@@ -15,10 +16,26 @@
+   inline std::mutex probe_mutex;
+   inline std::mutex evidence_mutex;
++  inline const char *codec_name(int format) {
++    switch (format) {
++      case video::format_h264: return "h264";
++      case video::format_hevc: return "hevc";
++      case video::format_av1: return "av1";
++      default: return "unsupported";
++    }
++  }
++  inline bool hardware_codec(const std::string &name, const std::string &backend) {
++    // Only the locked, known hardware implementations can advertise advanced codecs.
++    return (backend == "nvenc" && (name == "hevc_nvenc" || name == "av1_nvenc")) ||
++      (backend == "quicksync" && (name == "hevc_qsv" || name == "av1_qsv")) ||
++      (backend == "amdvce" && (name == "hevc_amf" || name == "av1_amf")) ||
++      (backend == "mediafoundation" && (name == "hevc_mf" || name == "av1_mf"));
++  }
+   struct mode_table_t {
+     std::uint64_t round = 0;
+     std::string output, adapter, encoder, backend;
+-    std::map<std::pair<int, int>, std::array<bool, 5>> accepted;
++    std::map<std::tuple<int, int, int>, std::array<bool, 5>> accepted;
++    std::map<int, std::pair<std::string, std::string>> implementations;
+     bool baseline() const {
+-      return std::any_of(accepted.begin(), accepted.end(), [](const auto &entry) { return entry.second.front(); });
++      return std::any_of(accepted.begin(), accepted.end(), [](const auto &entry) { return std::get<0>(entry.first) == video::format_h264 && entry.second.front(); });
+     }
+     bool complete = false;
+@@ -39,5 +56,6 @@
+     modes.round = round;
+     modes.output = output;
+-    probe_event({{"event", "begin"}, {"round", round}, {"output", output}, {"count", count}});
++    // The chosen codec set is known only after the upstream encoder probe.
++    (void) count;
+     return round;
+   }
+@@ -54,7 +72,7 @@
+   }
+   inline bool supports_locked(const video::config_t &config) {
+-    const auto size = modes.accepted.find({config.width, config.height});
++    const auto size = modes.accepted.find({config.videoFormat, config.width, config.height});
+     if (!modes.complete || size == modes.accepted.end() ||
+-        config.videoFormat != 0 || config.dynamicRange != 0 || config.chromaSamplingType != 0 ||
++        (config.videoFormat < video::format_h264 || config.videoFormat > video::format_av1) || config.dynamicRange != 0 || config.chromaSamplingType != 0 ||
+         (config.framerateX100 != 0 && config.framerateX100 != config.framerate * 100)) {
+       return false;
+@@ -87,11 +105,12 @@
+                                 const std::string &encoder, const std::string &backend) {
+     std::lock_guard lock {evidence_mutex};
+-    if (round != modes.round || !supports_locked(config) || modes.output != output ||
+-        modes.adapter != adapter || modes.encoder != encoder || modes.backend != backend ||
++    const auto implementation = modes.implementations.find(config.videoFormat);
++    if (implementation == modes.implementations.end() || round != modes.round || !supports_locked(config) || modes.output != output ||
++        modes.adapter != adapter || implementation->second.first != encoder || implementation->second.second != backend ||
+         actual.width != config.width || actual.height != config.height || actual.fps_den <= 0 ||
+         actual.fps_num != config.framerate * actual.fps_den || actual.bitrate_bps <= 0) {
+       return false;
+     }
+-    stream_event({{"event", "configured"}, {"round", round}, {"revision", revision},
++    stream_event({{"event", "configured"}, {"round", round}, {"revision", revision}, {"codec", codec_name(config.videoFormat)},
+                   {"output", output}, {"adapter", adapter}, {"encoder", encoder}, {"backend", backend},
+                   {"width", actual.width}, {"height", actual.height}, {"fps", config.framerate},
+--- a/src/video.cpp
++++ b/src/video.cpp
+@@ -3809,8 +3809,25 @@
+     table.encoder = encoder->h264.name;
+     table.backend = encoder->name;
++    std::vector<int> formats;
++    for (int format : {format_h264, format_hevc, format_av1}) {
++      config.videoFormat = format;
++      const auto selected = encoder_for_config(config);
++      if (!selected) continue;
++      const std::string name = selected->codec_from_config(config).name;
++      const std::string backend {selected->name};
++      if (name.empty() || (format != format_h264 && !oreach::hardware_codec(name, backend))) continue;
++      table.implementations.emplace(format, std::pair{name, backend});
++      formats.push_back(format);
++    }
++    oreach::probe_event({{"event", "begin"}, {"round", round}, {"output", output},
++      {"count", sizes.size() * oreach::rates.size() * formats.size()}});
+     const auto deadline = std::chrono::steady_clock::now() + 15s;
+     bool identity_stable = true;
+     for (std::size_t i = 0; i < oreach::rates.size(); ++i) {
+       for (const auto &size : sizes) {
++        for (int format : formats) {
++          config.videoFormat = format;
++          const auto encoder = encoder_for_config(config);
++          const auto &implementation = table.implementations.at(format);
+         config.framerate = oreach::rates[i];
+         config.width = size.first;
+@@ -3844,7 +3861,7 @@
+           stage = "deadline";
+         }
+-        table.accepted[size][i] = accepted;
++        table.accepted[{format, size.first, size.second}][i] = accepted;
+         oreach::probe_event({{"event", "tuple"}, {"round", round}, {"output", output},
+-            {"adapter", disp ? disp->oreach_adapter : ""}, {"encoder", table.encoder}, {"backend", table.backend},
++            {"adapter", disp ? disp->oreach_adapter : ""}, {"encoder", implementation.first}, {"backend", implementation.second}, {"codec", oreach::codec_name(format)},
+             {"width", config.width}, {"height", config.height}, {"fps", config.framerate},
+             {"bit_depth", 8}, {"hdr", false}, {"accepted", accepted}, {"stage", stage},
+@@ -3852,5 +3869,6 @@
+       }
+     }
+-    oreach::end_probe(table, identity_stable, sizes.size() * oreach::rates.size());
++      }
++    oreach::end_probe(table, identity_stable, sizes.size() * oreach::rates.size() * formats.size());
+     return identity_stable && table.baseline() ? 0 : -1;
+   }

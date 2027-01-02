@@ -3,6 +3,7 @@
 #include "moonlight_observer.h"
 #include "gap/playback.h"
 #include "streaming/video/ffmpeg.h"
+#include "mode_probe_session.h"
 #include <climits>
 namespace oreach::windows {
 Video::~Video() { stop();cleanup(); }
@@ -13,7 +14,8 @@ void Video::options(bool hardware,bool native_input,oreach_windows_input_v1 call
 void Video::setup(const oreach_media_video_format_v1& f) {
     std::lock_guard lock(control_);require(!configured_,-8,10,"Video already configured");
     require(valid(&f) && f.reserved==0 && f.width>0 && f.width<=INT_MAX && f.height>0 && f.height<=INT_MAX && f.fps>0 && f.fps<=INT_MAX && f.colorspace<=2,-2,10,"Invalid video format");
-    require(f.codec==OREACH_MEDIA_CODEC_H264 && f.bit_depth==8 && f.hdr==0,-3,10,"Only H264 SDR 8-bit is advertised");
+    require((f.codec==OREACH_MEDIA_CODEC_H264 || f.codec==OREACH_MEDIA_CODEC_HEVC || f.codec==OREACH_MEDIA_CODEC_AV1) && f.bit_depth==8 && f.hdr==0,-3,10,"Only H264/HEVC/AV1 SDR 8-bit are supported");
+    require(f.codec==OREACH_MEDIA_CODEC_H264 || hardware_,-3,10,"HEVC/AV1 require hardware decoding");
     format_=f;bridge_=std::make_unique<MoonlightBridge>(events_,counters_,&observation_);
     configured_=true;stopping_=false;started_=false;
     std::promise<void> ready;auto future=ready.get_future();
@@ -24,7 +26,7 @@ void Video::start() {
     require(configured_ && !stopping_ && !started_,-8,10,"Video not ready");started_=true;
 }
 int Video::submit(const oreach_media_video_frame_v1& f) {
-    require(valid(&f) && same(f.context,events_.context) && valid_bytes(f.bytes,32*1024*1024) && f.bytes.len && f.colorspace<=2 && !(f.flags&~OREACH_MEDIA_FRAME_KEY),-2,10,"Invalid H264 access unit");
+    require(valid(&f) && same(f.context,events_.context) && valid_bytes(f.bytes,32*1024*1024) && f.bytes.len && f.colorspace<=2 && !(f.flags&~OREACH_MEDIA_FRAME_KEY),-2,10,"Invalid video access unit");
     if(stopping_)return 0;
     require(started_,-8,10,"Video has not started");
     return bridge_->submit(f,format_.codec);
@@ -34,13 +36,22 @@ void Video::run(std::promise<void> ready) noexcept {
     try {
         WindowSurface surface;surface.open(hwnd_,int(format_.width),int(format_.height));
         observerWindow(hwnd_);
-        DECODER_PARAMETERS params{};params.window=surface.window();params.videoFormat=VIDEO_FORMAT_H264;
+        const auto codec=format_.codec==OREACH_MEDIA_CODEC_AV1?DecoderCodec::Av1:
+            (format_.codec==OREACH_MEDIA_CODEC_HEVC?DecoderCodec::Hevc:DecoderCodec::H264);
+        DECODER_PARAMETERS params{};params.window=surface.window();
+        params.videoFormat=codec==DecoderCodec::Av1?VIDEO_FORMAT_AV1_MAIN8:
+            (codec==DecoderCodec::Hevc?VIDEO_FORMAT_H265:VIDEO_FORMAT_H264);
         params.width=int(format_.width);params.height=int(format_.height);params.frameRate=int(format_.fps);
-        params.vds=hardware_?StreamingPreferences::VDS_AUTO:StreamingPreferences::VDS_FORCE_SOFTWARE;
+        params.vds=codec!=DecoderCodec::H264?StreamingPreferences::VDS_FORCE_HARDWARE:
+            (hardware_?StreamingPreferences::VDS_AUTO:StreamingPreferences::VDS_FORCE_SOFTWARE);
         params.renderer=StreamingPreferences::RS_AUTO;params.enableVsync=true;params.enableFramePacing=true;
         auto create=[&] {
             auto decoder=std::make_unique<FFmpegVideoDecoder>(false);
-            require(decoder->initialize(&params),-12,10,"Moonlight decoder/renderer initialization failed");return decoder;
+            require(decoder->initialize(&params),-12,10,"Moonlight decoder/renderer initialization failed");
+            require(codec==DecoderCodec::H264 || decoder_hardware_mode(*decoder,
+                {int(format_.width),int(format_.height),int(format_.fps)},codec),
+                -12,10,"Exact hardware decoder configuration unavailable");
+            return decoder;
         };
         // 先销毁补偿线程，释放其持有的硬件帧，然后再销毁解码器的设备锁。
         std::unique_ptr<FFmpegVideoDecoder> decoder;

@@ -15,14 +15,56 @@ class StreamConfigurationTest {
         assertEquals("stereo", parseObject(StreamConfigurationPolicy.options(StreamPreference(), true)).text("audio"))
     }
 
+    @Test fun currentModeChangePreservesCodecAndRejectsUnnegotiatedCodecSwitch() {
+        val hevc = CurrentStreamOptions(1280, 720, 30, 8000u, "hevc", 8, false, "muted", 1024)
+        val changed = hevc.changed(StreamPreference(fps = 60, codec = "hevc"))
+        assertEquals("hevc", changed?.codec)
+        assertEquals(60, changed?.fps)
+        assertNull(hevc.changed(StreamPreference(fps = 60, codec = "av1")))
+        assertNull(hevc.changed(StreamPreference(fps = 60, codec = "h264")))
+        val av1 = CurrentStreamOptions(1280, 720, 30, 8000u, "av1", 8, false, "muted", 1024)
+        assertEquals("av1", av1.changed(StreamPreference(fps = 60))?.codec)
+        assertNull(CurrentStreamOptions(1280, 720, 30, 8000u, "hevc", 10, false, "muted", 1024)
+            .changed(StreamPreference(fps = 60)))
+    }
+
+    @Test fun automaticCodecUsesExactHostClientModeIntersectionAndLegacyFallback() {
+        val mode = StreamMode(1920, 1080, 60)
+        val rows = listOf(
+            proof(mode, MediaRole.Host, "av1"), proof(mode, MediaRole.Client, "av1"),
+            proof(mode, MediaRole.Host, "hevc"), proof(mode, MediaRole.Client, "hevc"),
+            proof(mode, MediaRole.Host, "h264"), proof(mode, MediaRole.Client, "h264"),
+        )
+        val caps = StreamConfigurationCapability(modes = rows, canConfigureNextStart = true)
+        assertEquals("av1", StreamConfigurationPolicy.selectCodec(mode, caps))
+        assertEquals("hevc", StreamConfigurationPolicy.selectCodec(mode, caps, "hevc"))
+        assertNull(StreamConfigurationPolicy.selectCodec(mode, caps.copy(modes = rows.map {
+            if (it.codec == "av1") it.copy(hardware = false) else it
+        })))
+        assertEquals("hevc", StreamConfigurationPolicy.resolve(StreamPreference(width = mode.width, height = mode.height,
+            fps = mode.fps, bitrateKbps = 14000, qualityPreset = null, codec = "hevc"), null, caps).codec)
+        assertEquals("av1", parseObject(StreamConfigurationPolicy.options(
+            StreamPreference(width = mode.width, height = mode.height, fps = mode.fps, bitrateKbps = 14000,
+                qualityPreset = null, codec = "av1"), false)).text("codec"))
+
+        val mismatched = caps.copy(modes = rows.filterNot { it.role == MediaRole.Client && it.codec == "av1" })
+        assertEquals("hevc", StreamConfigurationPolicy.selectCodec(mode, mismatched))
+        val legacy = capability(mode)
+        assertEquals("h264", StreamConfigurationPolicy.selectCodec(mode, legacy))
+        assertNull(StreamConfigurationPolicy.selectCodec(StreamMode(mode.width, mode.height, 30), legacy))
+        assertNotNull(StreamConfigurationPolicy.validateForStart(StreamPreference(width = mode.width,
+            height = mode.height, fps = mode.fps, bitrateKbps = 14000, qualityPreset = null, codec = "av1"),
+            caps.copy(modes = rows.filterNot { it.codec == "av1" })))
+    }
+
     @Test fun saved720pFollowsEachHostAndKeepsManualBitrate() {
         val saved = StreamPreference(fps = 60, bitrateKbps = 12345, qualityPreset = null)
         val fallback = capability(saved.mode)
         for (size in listOf(StreamResolution(1920, 1080), StreamResolution(2560, 1440), StreamResolution(1080, 2400))) {
             val native = saved.atResolution(size)
             val caps = capability(native.mode).let { it.copy(modes = it.modes + fallback.modes) }
-            assertEquals(native, StreamConfigurationPolicy.resolve(saved, size, caps))
-            assertEquals(saved, StreamConfigurationPolicy.resolve(native, size, fallback))
+            assertEquals(native.copy(codec = "h264"), StreamConfigurationPolicy.resolve(saved, size, caps))
+            assertEquals(saved.copy(codec = "h264"), StreamConfigurationPolicy.resolve(native, size, fallback))
         }
         val uhd = StreamResolution(3840, 2160)
         val auto = StreamPreference(fps = 144, qualityPreset = "自动").atResolution(uhd)
@@ -187,8 +229,8 @@ class StreamConfigurationTest {
         assertFailsWith<CancellationException> { StreamConfigurationStore(cancelled).saveNextStart(StreamPreference()) }
     }
 
-    private fun proof(mode: StreamMode, role: MediaRole) = StreamModeEvidence(mode, "fixture-avc", role,
-        StreamModeEvidenceLevel.ConfigureAccepted, "fixture-owner", 1000)
+    private fun proof(mode: StreamMode, role: MediaRole, codec: String = "h264") = StreamModeEvidence(mode, "fixture-$codec", role,
+        StreamModeEvidenceLevel.ConfigureAccepted, "fixture-owner", 1000, codec = codec, hardware = codec != "h264")
     private fun capability(mode: StreamMode) = StreamConfigurationCapability(
         modes = listOf(proof(mode, MediaRole.Host), proof(mode, MediaRole.Client)), canConfigureNextStart = true)
 }

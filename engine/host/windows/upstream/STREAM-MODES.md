@@ -1,16 +1,16 @@
 # 受控 Windows Sunshine 精确模式证据
 
-固定来源仍为 `738edb646494753fed1a4e4155389ae8e6e11fba`，归档 SHA256 为 `c87d9ef6bf52c0948b510beed3db379d2dad7f3fcea1a4218b4b40079dfd66bb`。受控包标记与当前进程 stdout 接缝为 integration **3**。原probe/config事件保持版本 **1**，新增session观察使用版本 **2**。HostPaths同时接受integration2普通启动，只有3的私有pipe握手完成后才支持流切换；旧Found日志不能生成模式表。
+固定来源仍为 `738edb646494753fed1a4e4155389ae8e6e11fba`。受控包标记与当前进程 stdout 接缝为 integration **3**。原 probe/config 事件保持版本 **1**，新增 session 观察使用版本 **2**。HostPaths 同时接受 integration2 普通启动，只有3的私有 pipe 握手完成后才支持流切换；旧 Found 日志不能生成模式表。
 
 ## 探测与 v1 发布
 
 原 `probe_encoders` 入口持有探测锁并要求没有活动 session，先输出 begin，使上一轮表失效。编码器选择、候选回退、AVCodec fallback options 均保留上游算法。缓存命中也重新探测产品模式，最终后端来自 `encoder_for_config`。
 
-针对所选输出、其它活动屏的尺寸及 1280×720 兼容档分别探测 H.264、8-bit SDR、4:2:0，FPS 为 30/60/90/120/144；测试目标码率 8000kbps、单 slice、单参考帧。逐项重新创建实际显示、设备、编码 session，复用 `validate_config` 的图像转换、IDR 编码和包检查。新测试使用独立 mailbox；不会把 dummy IDR 放入生产发送队列，也不改所选编码器的能力标志。
+针对所选输出、其它活动屏的尺寸及 1280×720 兼容档，按 H.264、HEVC、AV1 及 30/60/90/120/144 FPS 组成探测候选；只为实际可创建的格式生成候选。所有格式都要求 8-bit SDR、4:2:0，测试目标码率 8000kbps、单 slice、单参考帧。逐项重新创建实际显示、设备、编码 session，复用 `validate_config` 的图像转换、IDR 编码和包检查。HEVC/AV1 仅在对应上游 codec 的探测模式启用且已识别硬件 encoder 时探测；任一候选成功仍只代表该精确 `(codec,width,height,fps)` 配置通过。新测试使用独立 mailbox；不会把 dummy IDR 放入生产发送队列，也不改所选编码器的能力标志。
 
-每项最多 8 次编码尝试，测试帧循环截止 2 秒，整轮探测截止 15 秒；30 秒进程/轮次截止由 Rust 管理。驱动 API 内部阻塞由父进程原有停止/Job 终止收尾，不能靠循环截止打断驱动调用。探测与 RTSP session 分配互斥。
+每项最多 8 次编码尝试，测试帧循环截止 2 秒，整轮探测检查点预算 15 秒；30 秒进程/轮次截止由 Rust 管理。驱动 API 内部阻塞由父进程原有停止/Job 终止收尾，不能靠循环截止打断驱动调用。探测与 RTSP session 分配互斥。
 
-只有各尺寸的 5 项结果均齐全、同 round/output/adapter/encoder/backend、end.complete=true 且至少一个尺寸接受 30fps，才发布一张完整表。高档失败以 accepted=false 保留。v1 `CodecCapability` 只有 max_width/max_height/max_fps，不能表示有洞模式：每个尺寸分别发布从 30fps 起连续接受的帧率上限；例如30/60通过、90失败、120/144通过时只发布60。精确矩阵留在私有 diagnostics。RTSP ANNOUNCE 再按当前表核对精确模式，拒绝不在表内的分辨率、FPS、位深、HDR、色度和分数帧率。
+同一 round 内须收齐声明的全部 `(codec,尺寸,FPS)` 项，保持各项的 encoder/backend 身份与实际输出/adapter 匹配，`end.complete=true` 且至少一个 H.264 尺寸接受 30fps，才发布完整表。失败候选以 `accepted=false` 保留。H.264 仍按每尺寸从 30fps 起连续通过的最高 FPS 发布兼容包络；HEVC/AV1 则逐个成功的精确 `(codec,width,height,fps)` 组合发布，不把中间未探测或失败的 FPS 推断为可用。RTSP ANNOUNCE 按同一格式和当前表核对精确模式，拒绝不在表内的分辨率、FPS、位深、HDR、色度和分数帧率。
 
 新轮、缺项、重复项、身份错配、未知字段、失败、超时、截断管道、停止和进程退出不会回填旧表；完整 tuple 行可重排，旧轮次忽略。每个 SunshineProcess 有独立 Observation。停止/EOF/退出将收集器永久退役；重启创建新收集器。有界许可只消费同一旧session serial的预期断开，并清除旧配置；collector等待新launch重新probe。窗口外断开仍沿原PeerClosed回收。
 
@@ -20,16 +20,16 @@
 
 `OREACH_STREAM_PROBE_V1`：
 
-- begin：event、round、output、count=尺寸数 × 5。最终编码器尚未选定，因此不提前填写其身份。
-- tuple：event、round、output、adapter、encoder、backend、width、height、fps、bit_depth、hdr、accepted、stage、bitrate_bps。
-- end：event、round、output、adapter、encoder、backend、count、complete、baseline。
+- begin：event、round、output、count=本轮实际可探测 codec 数 × 尺寸数 × 5。H.264 为兼容基线；高级 codec 仅在锁定版对应模式启用且存在可识别硬件 encoder 时进入本轮。最终 H.264 baseline encoder 尚未选定，因此 begin 不提前填写其身份。
+- tuple：event、round、output、adapter、codec、encoder、backend、width、height、fps、bit_depth、hdr、accepted、stage、bitrate_bps。encoder/backend 是该格式候选的真实选择身份。
+- end：event、round、output、adapter、H.264 baseline 的 encoder、backend、count、complete、baseline。end 保留原 H.264 identity；高级格式身份从各自 tuple 读取。
 
 output 为实际 DXGI GDI 输出名，adapter 为实际 adapter LUID 的 `HighPart:LowPart`。tuple 的 accepted=true 要求 session 创建、实际尺寸/率检查、图像转换和 IDR 验证完成，stage=idr；失败阶段为 display/identity/device/configure/convert/idr/deadline/configuration。测试不能测到的身份保留空值，不能发布为支持。
 
 `OREACH_STREAM_CONFIG_V1`：
 
 - begin / failed：event、round、revision。
-- configured：event、round、revision、output、adapter、encoder、backend、width、height、fps、fps_num、fps_den、bitrate_bps、bit_depth、hdr、stage=session_created。
+- configured：event、round、revision、codec、output、adapter、encoder、backend、width、height、fps、fps_num、fps_den、bitrate_bps、bit_depth、hdr、stage=session_created。codec、encoder 与 backend 必须匹配本轮对应格式/模式表；configured 是实际创建的 session 观察，不是能力探测结果。
 
 实际流的异步和同步 session 创建点使用同一观察包装。AVCodec 从成功 session 的 AVCodecContext 读宽高、framerate、bit_rate；NVENC 在 SDK 和输入/输出资源全部创建后保存 initialize/config 的实际参数。revision 在当前进程单调增加，重新创建编码 session 会生成新 revision；不是冻结媒体 DTO 的 stream revision。配置观察需要匹配本轮模式表和 begin/revision，失败会清除旧值。
 
@@ -37,9 +37,9 @@ output 为实际 DXGI GDI 输出名，adapter 为实际 adapter LUID 的 `HighPa
 
 ## 来源与验证
 
-补丁采用无上下文 unified diff；应用前要求全部文件精确 before hash，应用后逐文件检查 after hash，拒绝混合/部分应用。`--check` 与已应用检查均可复用。source lock 只同步4个现有受控文件的hash引用；原revision/归档/依赖版本保留。Windows producer 的 BUILD-INFO 记录 integration 与补丁/hash账本 SHA。
+补丁按锁定的受控源码与接线版本维护；Windows producer 的 BUILD-INFO 记录 integration 与补丁账本版本。
 
-本机只允许文件/hash/静态/内存回放。云端先构建 integration3 Sunshine、Windows host crate/harness，再执行：
+本机仅允许静态读取与内存回放，不运行构建或测试。云端先构建 integration3 Sunshine、Windows host crate/harness，再执行：
 
 ```text
 cargo test --manifest-path engine/Cargo.toml -p oreach-host-windows --target x86_64-pc-windows-msvc

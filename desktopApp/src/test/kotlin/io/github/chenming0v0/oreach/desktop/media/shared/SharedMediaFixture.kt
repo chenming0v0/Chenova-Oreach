@@ -9,10 +9,10 @@ import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 
 internal fun streamCodec(width: Int = 1280, height: Int = 720, fps: Int = 30,
-    implementation: String = "libx264 [software]", codec: String = "h264", depth: Int = 8) = buildJsonObject {
+    implementation: String = "libx264 [software]", codec: String = "h264", depth: Int = 8, hardware: Boolean = false) = buildJsonObject {
     put("codec", codec); put("max_width", width); put("max_height", height); put("max_fps", fps)
     put("bit_depths", JsonArray(listOf(JsonPrimitive(depth)))); put("hdr", false)
-    put("hardware", false); put("implementation", implementation)
+    put("hardware", hardware); put("implementation", implementation)
 }
 
 /** 仅控制等待与回收交错；所有媒体响应是fixture，不构成真实媒体成功证据。 */

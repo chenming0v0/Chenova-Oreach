@@ -126,6 +126,8 @@ class HostCaptureBridge internal constructor(
         check(isAuthorized()) { "录屏授权与媒体上下文不匹配" }
         audioRequested = systemAudio
         val size = CapturePreparation.encoderForDisplay(displayWidth, displayHeight).first
+        // Probe exact hardware codec/mode pairs before bootstrap occupies the device encoder.
+        val codecEnvelope = EncoderSelection.probedEnvelopes(size.width, size.height, sourceRefreshRate)
         val initial = stream.bootstrap(handle, size)
         val codec = initial.encoder
         bootstrapEncoderInstance = codec.instanceId()
@@ -179,7 +181,7 @@ class HostCaptureBridge internal constructor(
                     else -> "not_required"
                 }))
                 .apply { val permissions = input.permissions(); for (index in 0 until permissions.length()) put(permissions.get(index)) })
-            put("codecs", EncoderSelection.envelopes(codec.codecInfo(), initial.width, initial.height, sourceRefreshRate))
+            put("codecs", codecEnvelope)
             put("input", input.capabilities(inputAvailable))
             put("audio", JSONObject().put("playback", false).put("system_capture", hasAudio())
                 .put("modes", JSONArray().put("muted").apply { if (hasAudio()) put("stereo") })
@@ -225,13 +227,13 @@ class HostCaptureBridge internal constructor(
         put("bootstrap_encoder_instance", bootstrapEncoderInstance)
         put("stream", stream.observation())
         stream.installed?.let { current ->
-            put("mode_evidence", EncoderSelection.modes(current.encoder.codecInfo(), current.width, current.height, sourceRefreshRate, current.fps))
+            put("mode_evidence", EncoderSelection.modes(current.encoder.codecInfo(), current.encoder.codec(), current.width, current.height, sourceRefreshRate, current.fps))
         }
     }.toString()
-    @Synchronized fun configureStream(width: Int, height: Int, fps: Int, encoderBitrateKbps: Int): String {
+    @Synchronized fun configureStream(width: Int, height: Int, fps: Int, encoderBitrateKbps: Int, codec: String): String {
         trace.record("configure_request", JSONObject().put("width", width).put("height", height).put("fps", fps)
-            .put("encoder_bitrate_kbps", encoderBitrateKbps).put("media_id", media).put("generation", generation))
-        val result = JSONObject(stream.configure(width, height, fps, encoderBitrateKbps, sourceRefreshRate))
+            .put("encoder_bitrate_kbps", encoderBitrateKbps).put("codec", codec).put("media_id", media).put("generation", generation))
+        val result = JSONObject(stream.configure(width, height, fps, encoderBitrateKbps, sourceRefreshRate, codec))
             .put("capture_trace_id", trace.id)
         trace.record("configure_return", result)
         return result.toString()
@@ -243,10 +245,10 @@ class HostCaptureBridge internal constructor(
                 .put("from_config_revision", expectedConfigRevision))
         }
     }
-    @Synchronized fun configurePreparedStream(permitId: String, width: Int, height: Int, fps: Int, encoderBitrateKbps: Int): String {
+    @Synchronized fun configurePreparedStream(permitId: String, width: Int, height: Int, fps: Int, encoderBitrateKbps: Int, codec: String): String {
         trace.record("prepared_configure_request", JSONObject().put("permit_id", permitId)
-            .put("width", width).put("height", height).put("fps", fps).put("encoder_bitrate_kbps", encoderBitrateKbps))
-        val result = JSONObject(stream.configurePrepared(permitId, width, height, fps, encoderBitrateKbps, sourceRefreshRate))
+            .put("width", width).put("height", height).put("fps", fps).put("encoder_bitrate_kbps", encoderBitrateKbps).put("codec", codec))
+        val result = JSONObject(stream.configurePrepared(permitId, width, height, fps, encoderBitrateKbps, sourceRefreshRate, codec))
             .put("capture_trace_id", trace.id)
         trace.record("prepared_configure_return", result)
         return result.toString()

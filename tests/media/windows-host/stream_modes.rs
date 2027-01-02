@@ -11,6 +11,7 @@ fn begin(round: u64) -> Value {
 }
 fn tuple(round: u64, fps: u32, accepted: bool) -> Value {
     let mut v = identity("tuple", round);
+    v["codec"] = json!("h264");
     v.as_object_mut().unwrap().extend(json!({"width":1280,"height":720,"fps":fps,
         "bit_depth":8,"hdr":false,"accepted":accepted,"stage":if accepted {"idr"} else {"configure"},
         "bitrate_bps":if accepted {8000000} else {0}}).as_object().unwrap().clone());
@@ -55,6 +56,82 @@ fn complete_round_is_atomic_and_holes_shrink_v1() {
     assert!(m.ready().is_none());
     assert!(m.failed());
 }
+#[test]
+fn legacy_h264_events_without_codec_remain_accepted() {
+    let mut modes = StreamModes::default();
+    feed(&mut modes, begin(1));
+    for fps in RATES {
+        let mut item = tuple(1, fps, true);
+        item.as_object_mut().unwrap().remove("codec");
+        feed(&mut modes, item);
+    }
+    feed(&mut modes, end(1));
+    assert_eq!(modes.ready().unwrap().max_fps(), 144);
+    assert_eq!(modes.diagnostics()["table"]["max_fps"], 144);
+    assert_eq!(
+        modes.diagnostics()["table"]["implementation"],
+        "libx264 [software]"
+    );
+}
+
+#[test]
+fn codec_identity_cannot_cross_adapters() {
+    let mut modes = StreamModes::default();
+    let mut start = begin(1);
+    start["count"] = json!(10);
+    feed(&mut modes, start);
+    for fps in RATES {
+        feed(&mut modes, tuple(1, fps, true));
+    }
+    let mut other = tuple(1, 30, true);
+    other["codec"] = json!("hevc");
+    other["encoder"] = json!("hevc_nvenc");
+    other["backend"] = json!("nvenc");
+    other["adapter"] = json!("0:456");
+    feed(&mut modes, other);
+    assert!(modes.failed());
+    assert!(modes.ready().is_none());
+}
+
+#[test]
+fn advanced_codecs_publish_only_successful_exact_modes() {
+    let mut modes = StreamModes::default();
+    let mut start = begin(1);
+    start["count"] = json!(15);
+    feed(&mut modes, start);
+    for (codec, name, backend) in [
+        ("h264", "libx264", "software"),
+        ("hevc", "hevc_nvenc", "nvenc"),
+        ("av1", "av1_nvenc", "nvenc"),
+    ] {
+        for fps in RATES {
+            let accepted = codec == "h264" || (codec == "hevc" && fps == 60);
+            let mut item = tuple(1, fps, accepted);
+            item["codec"] = json!(codec);
+            item["encoder"] = json!(name);
+            item["backend"] = json!(backend);
+            feed(&mut modes, item);
+        }
+    }
+    let mut finish = end(1);
+    finish["count"] = json!(15);
+    feed(&mut modes, finish);
+    let selected = modes.ready_all();
+    let hevc = selected
+        .iter()
+        .find(|encoder| encoder.codec() == oreach_media_api::VideoCodec::Hevc)
+        .unwrap();
+    assert_eq!(hevc.modes, [(1280, 720, 60)]);
+    assert!(crate::codecs(hevc)
+        .iter()
+        .all(|capability| capability.hardware));
+    let av1 = selected
+        .iter()
+        .find(|encoder| encoder.codec() == oreach_media_api::VideoCodec::Av1)
+        .unwrap();
+    assert!(crate::codecs(av1).is_empty());
+}
+
 #[test]
 fn display_and_compatibility_sizes_keep_their_own_frame_rates() {
     let mut modes = StreamModes::default();
@@ -130,6 +207,7 @@ fn stream_requires_same_round_revision_identity_and_actual_parameters() {
         full(&mut m, 1, 0);
         m.feed(r#"OREACH_STREAM_CONFIG_V1 {"event":"begin","round":1,"revision":1}"#);
         let mut v = identity("configured", 1);
+        v["codec"] = json!("h264");
         v.as_object_mut().unwrap().extend(
             json!({"revision":1,"width":1280,"height":720,"fps":120,
             "fps_num":120,"fps_den":1,"bitrate_bps":4908000,"bit_depth":8,"hdr":false,

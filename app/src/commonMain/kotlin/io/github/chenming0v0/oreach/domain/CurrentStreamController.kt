@@ -111,9 +111,11 @@ class CurrentStreamConfigurationController(
             displayId == SessionDisplays.SuperScreenId -> StreamResolution.compatibility
             else -> StreamResolution(currentOptions.width, currentOptions.height)
         }
-        val preference = value ?: StreamPreference(fps = currentOptions.fps, bitrateKbps = currentOptions.bitrateKbps.toInt(),
+        val requested = value ?: StreamPreference(fps = currentOptions.fps, bitrateKbps = currentOptions.bitrateKbps.toInt(),
             qualityPreset = attached.qualityPreset)
-        val resolved = StreamConfigurationPolicy.resolve(preference, size, before.capability)
+        if (requested.codec != null && requested.codec != currentOptions.codec)
+            return StreamChangeResult.Unsupported("当前流不支持切换编码格式")
+        val resolved = StreamConfigurationPolicy.resolve(requested.copy(codec = currentOptions.codec), size, before.capability)
         StreamConfigurationPolicy.validateForStart(resolved, before.capability)?.let { return StreamChangeResult.Unsupported(it) }
         val options = currentOptions.changed(resolved) ?: return StreamChangeResult.Unsupported("无法应用当前画质配置")
         val frozen = CurrentStreamSubmission(CurrentStreamKey(attached.attempt, target, requestId(), attached.streamRevision, null), options, displayId)

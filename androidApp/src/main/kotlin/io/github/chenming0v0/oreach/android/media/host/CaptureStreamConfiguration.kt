@@ -28,6 +28,7 @@ internal class CaptureStreamConfiguration(
         private set
     @Volatile var accepted = false
         private set
+    @Volatile private var h264Recovered = false
     private var handle = 0L
     private data class Permit(val id: String, val revision: Long)
     private var prepared: Permit? = null
@@ -47,13 +48,13 @@ internal class CaptureStreamConfiguration(
     }
 
     @Synchronized fun configurePrepared(permitId: String, width: Int, height: Int, fps: Int,
-        encoderBitrateKbps: Int, sourceRefreshRate: Float): String {
+        encoderBitrateKbps: Int, sourceRefreshRate: Float, codec: String): String {
         background(); checkAuthorized()
         val permit = requireNotNull(prepared) { "缺少已回收旧流的重配许可" }
         check(permit.id == permitId && installed?.revision == permit.revision && accepted)
         prepared = null
         check(consumedPermits.add(permitId)) { "重配许可已消费" }
-        return configureInstalled(width, height, fps, encoderBitrateKbps, sourceRefreshRate)
+        return configureInstalled(width, height, fps, encoderBitrateKbps, sourceRefreshRate, codec)
     }
 
     private fun checkAuthorized() = check(authorized()) { "capture_revoked: 录屏会话已停止" }
@@ -65,34 +66,42 @@ internal class CaptureStreamConfiguration(
         val codec = EncoderBridge(handle)
         pending = codec
         var actual = size
+        val requiredName = EncoderSelection.probedEncoder("h264", size.width, size.height, EncoderSelection.DEFAULT_FPS)
         try {
-            codec.configure(size.width, size.height, EncoderSelection.DEFAULT_FPS, EncoderSelection.DEFAULT_BITRATE_KBPS, null)
+            codec.configure(size.width, size.height, EncoderSelection.DEFAULT_FPS, EncoderSelection.DEFAULT_BITRATE_KBPS, requiredName, "h264")
         } catch (failure: IllegalStateException) {
             if (size == StreamResolution.compatibility) throw failure
             checkAuthorized()
             actual = StreamResolution.compatibility
-            codec.configure(actual.width, actual.height, EncoderSelection.DEFAULT_FPS, EncoderSelection.DEFAULT_BITRATE_KBPS, null)
+            val fallbackName = EncoderSelection.probedEncoder("h264", actual.width, actual.height, EncoderSelection.DEFAULT_FPS)
+            codec.configure(actual.width, actual.height, EncoderSelection.DEFAULT_FPS, EncoderSelection.DEFAULT_BITRATE_KBPS, fallbackName, "h264")
         }
         checkAuthorized()
         return Installed(1, actual.width, actual.height,
             EncoderSelection.DEFAULT_FPS, EncoderSelection.DEFAULT_BITRATE_KBPS, codec).also { installed = it; pending = null }
     }
 
-    @Synchronized fun configure(width: Int, height: Int, fps: Int, encoderBitrateKbps: Int, sourceRefreshRate: Float): String {
+    @Synchronized fun configure(width: Int, height: Int, fps: Int, encoderBitrateKbps: Int, sourceRefreshRate: Float, codec: String): String {
         background(); checkAuthorized(); check(!accepted) { "本次录屏已应用初始画面配置" }
-        return configureInstalled(width, height, fps, encoderBitrateKbps, sourceRefreshRate)
+        return configureInstalled(width, height, fps, encoderBitrateKbps, sourceRefreshRate, codec)
     }
 
-    private fun configureInstalled(width: Int, height: Int, fps: Int, encoderBitrateKbps: Int, sourceRefreshRate: Float): String {
+    private fun configureInstalled(width: Int, height: Int, fps: Int, encoderBitrateKbps: Int, sourceRefreshRate: Float, codec: String): String {
+        h264Recovered = false
+        require(codec in setOf("h264", "hevc", "av1")) { "不支持的协商 codec" }
         val old = requireNotNull(installed) { "capture_unavailable: 默认编码器尚未准备" }
-        val reason = EncoderSelection.modeReason(old.encoder.codecInfo(), width, height, fps, sourceRefreshRate)
-        check(reason == null) { reason.orEmpty() }
         val bps = EncoderSelection.bitrateBps(encoderBitrateKbps)
-        check(EncoderSelection.supports(old.encoder.codecInfo(), width, height, fps, bps)) { "编码器不支持协商后的目标码率" }
+        val requiredName = EncoderSelection.probedEncoder(codec, width, height, fps)
+            ?: error("协商 codec/mode 尚未通过真实 Surface 编码探测")
+        val targetInfo = EncoderSelection.candidates(codec, width, height, fps, bps, requiredName).firstOrNull()
+            ?: error("已探测编码器当前不再声明支持协商模式")
+        val reason = EncoderSelection.modeReason(targetInfo, codec, width, height, fps, sourceRefreshRate)
+        check(reason == null) { reason.orEmpty() }
         reconfiguring = true
         try {
             pauseInput(); observeStage("input_paused"); checkAuthorized()
-            val codec = if (old.width == width && old.height == height && old.fps == fps) {
+            val codecInstance = if (old.width == width && old.height == height && old.fps == fps &&
+                old.encoder.codec() == codec && old.encoder.name() == requiredName) {
                 old.encoder.setBitrate(bps)
                 old.encoder
             } else {
@@ -106,7 +115,7 @@ internal class CaptureStreamConfiguration(
                 // offer 与实际配置绑定同一 implementation；失败不会换成未声明的 codec。
                 observeStage("before_codec")
                 checkAuthorized()
-                next.configure(width, height, fps, encoderBitrateKbps, old.encoder.name())
+                next.configure(width, height, fps, encoderBitrateKbps, requiredName, codec)
                 observeStage("codec_started")
                 checkAuthorized()
                 observeStage("before_attach")
@@ -117,9 +126,9 @@ internal class CaptureStreamConfiguration(
                 next
             }
             checkAuthorized()
-            installed = Installed(old.revision + 1, width, height, fps, encoderBitrateKbps, codec)
+            installed = Installed(old.revision + 1, width, height, fps, encoderBitrateKbps, codecInstance)
             pending = null
-            codec.requestSyncFrame()
+            codecInstance.requestSyncFrame()
             checkAuthorized()
             accepted = true
             reconfiguring = false
@@ -127,15 +136,55 @@ internal class CaptureStreamConfiguration(
             checkAuthorized()
             return observation().toString()
         } catch (failure: Exception) {
-            // interrupt 只发撤销信号；资源回收继续由原管理线程的统一 stop/join 完成。
-            revoke()
+            // Keep the authorized projection alive for a fresh H264 negotiation; never relabel the failed advanced stream.
+            if (codec != "h264" && restoreH264(width, height, fps, encoderBitrateKbps)) {
+                h264Recovered = true
+                accepted = false
+            } else {
+                revoke()
+            }
             throw failure
         } finally { reconfiguring = false }
     }
 
+    private fun restoreH264(width: Int, height: Int, fps: Int, bitrateKbps: Int): Boolean {
+        var fallbackWidth = width
+        var fallbackHeight = height
+        var fallbackFps = fps
+        var fallbackBitrate = bitrateKbps
+        var requiredName = EncoderSelection.probedEncoder("h264", fallbackWidth, fallbackHeight, fallbackFps)
+        if (requiredName == null) {
+            fallbackWidth = EncoderSelection.DEFAULT_WIDTH
+            fallbackHeight = EncoderSelection.DEFAULT_HEIGHT
+            fallbackFps = EncoderSelection.DEFAULT_FPS
+            fallbackBitrate = EncoderSelection.DEFAULT_BITRATE_KBPS
+            requiredName = EncoderSelection.probedEncoder("h264", fallbackWidth, fallbackHeight, fallbackFps)
+        }
+        if (requiredName == null || !authorized()) return false
+        return try {
+            detach()
+            installed?.encoder?.let { it.interrupt(); it.joinDrain(); it.releaseCodec() }
+            installed = null
+            pending?.let { it.interrupt(); it.joinDrain(); it.releaseCodec() }
+            pending = null
+            val fallback = EncoderBridge(handle)
+            pending = fallback
+            fallback.configure(fallbackWidth, fallbackHeight, fallbackFps, fallbackBitrate, requiredName, "h264")
+            attach(requireNotNull(fallback.inputSurface()), fallbackWidth, fallbackHeight)
+            installed = Installed((installed?.revision ?: 0L) + 1, fallbackWidth, fallbackHeight, fallbackFps, fallbackBitrate, fallback)
+            pending = null
+            true
+        } catch (_: Exception) {
+            pending?.let { it.interrupt(); it.joinDrain(); it.releaseCodec() }
+            pending = null
+            false
+        }
+    }
+
     fun observation(): JSONObject {
         val current = installed ?: return JSONObject().put("configured", false)
-        val value = current.encoder.observation().put("config_revision", current.revision).put("stream_accepted", accepted)
+        val value = current.encoder.observation().put("codec", current.encoder.codec())
+            .put("h264_recovered", h264Recovered).put("config_revision", current.revision).put("stream_accepted", accepted)
         // 观察不能将重配中的新接受值贴到旧revision，也不能阻塞主线程等待配置锁。
         if (installed !== current || reconfiguring || !authorized()) value.put("configured", false)
         return value

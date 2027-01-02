@@ -79,6 +79,61 @@ class WindowsStreamConfigurationTest {
         }
     }
 
+    @Test fun automaticSelectionPrefersAdvancedCodecButKeepsH264Fallback() = runTest {
+        val f = SharedMediaFixture(this)
+        val mode = StreamMode(1280, 720, 30)
+        val h264Host = streamCodec(implementation = "host-h264")
+        val h264Client = streamCodec(implementation = "moonlight-ffmpeg-h264")
+        val hevcHost = streamCodec(implementation = "moonlight-ffmpeg-hardware-exact-config-v1", codec = "hevc", hardware = true)
+        val hevcClient = streamCodec(implementation = "moonlight-ffmpeg-hardware-exact-config-v1", codec = "hevc", hardware = true)
+        f.backend.hostCodecs = listOf(h264Host, hevcHost)
+        f.backend.clientCodecs = listOf(h264Client, hevcClient)
+        var caps = capability(f)
+        assertEquals("hevc", StreamConfigurationPolicy.selectCodec(mode, caps))
+        f.backend.hostCodecs = listOf(h264Host)
+        f.backend.clientCodecs = listOf(h264Client)
+        caps = capability(f)
+        assertEquals("h264", StreamConfigurationPolicy.selectCodec(mode, caps))
+    }
+
+    @Test fun advancedCodecsRequireSameExactSdr8HardwareTupleOnBothEndpoints() = runTest {
+        val f = SharedMediaFixture(this)
+        val mode = StreamMode(1920, 1080, 60)
+        f.backend.hostCodecs = listOf(
+            streamCodec(1920, 1080, 60, "moonlight-ffmpeg-hardware-exact-config-v1", codec = "av1", hardware = true),
+            streamCodec(1920, 1080, 60, "moonlight-ffmpeg-hardware-exact-config-v1", codec = "hevc", hardware = true),
+        )
+        f.backend.clientCodecs = listOf(
+            streamCodec(1920, 1080, 60, "moonlight-ffmpeg-hardware-exact-config-v1", codec = "av1", hardware = true),
+            streamCodec(1920, 1080, 60, "moonlight-ffmpeg-hardware-exact-config-v1", codec = "hevc", hardware = true),
+        )
+        val caps = capability(f)
+        assertTrue(caps.supports(mode, "av1"))
+        assertTrue(caps.supports(mode, "hevc"))
+        assertFalse(caps.supports(mode, "h264"))
+        assertEquals("av1", StreamConfigurationPolicy.selectCodec(mode, caps))
+
+        f.backend.clientCodecs = listOf(streamCodec(1920, 1080, 30, "moonlight-ffmpeg-hardware-exact-config-v1", codec = "av1", hardware = true))
+        val av1Only = capability(f)
+        assertFalse(av1Only.supports(mode, "hevc"))
+        assertFalse(av1Only.supports(mode, "av1"))
+        assertNull(StreamConfigurationPolicy.selectCodec(mode, av1Only))
+    }
+
+    @Test fun advancedCodecRecordsCannotExpandTuplesOrUseSoftwareAndTenBitClaims() {
+        val exact = streamCodec(1920, 1080, 60, "moonlight-ffmpeg-hardware-exact-config-v1", codec = "hevc", hardware = true)
+        assertNotNull(WindowsStreamCapabilities.matchingCodec(listOf(exact), StreamMode(1920, 1080, 60), "hevc"))
+        for (mode in listOf(StreamMode(1280, 720, 30), StreamMode(1920, 1080, 30), StreamMode(1920, 1080, 120))) {
+            assertNull(WindowsStreamCapabilities.matchingCodec(listOf(exact), mode, "hevc"))
+        }
+        assertNull(WindowsStreamCapabilities.matchingCodec(listOf(exact), StreamMode(1920, 1080, 60), "av1"))
+        assertNull(WindowsStreamCapabilities.matchingCodec(
+            listOf(streamCodec(1920, 1080, 60, "software-av1", codec = "av1")), StreamMode(1920, 1080, 60), "av1"))
+        assertNull(WindowsStreamCapabilities.matchingCodec(
+            listOf(streamCodec(1920, 1080, 60, "moonlight-ffmpeg-hardware-exact-config-v1", codec = "hevc", depth = 10, hardware = true)),
+            StreamMode(1920, 1080, 60), "hevc"))
+    }
+
     @Test fun highHostOfferAndIntegerOrFiniteDecoderMaximaDoNotSupplyExactModeEvidence() = runTest {
         val f = SharedMediaFixture(this)
         f.backend.hostCodecs = listOf(streamCodec(fps = 144))

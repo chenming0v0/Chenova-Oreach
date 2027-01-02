@@ -145,6 +145,9 @@ impl MediaOffer {
                 "offer 必须包含实际 host 能力和证书指纹",
             ));
         }
+        for capability in &self.codecs {
+            capability.validate()?;
+        }
         Ok(())
     }
 }

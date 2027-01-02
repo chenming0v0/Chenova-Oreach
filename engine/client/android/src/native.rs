@@ -88,7 +88,9 @@ type Create = unsafe extern "C" fn(
     *mut n::AudioSink,
     *mut n::Error,
 ) -> i32;
-type VideoCapabilities = unsafe extern "C" fn(u64, u32, u32, u32, *mut u32, *mut n::Error) -> i32;
+type VideoCapabilitiesV1 = unsafe extern "C" fn(u64, u32, u32, u32, *mut u32, *mut n::Error) -> i32;
+type VideoCapabilitiesV2 =
+    unsafe extern "C" fn(u64, u32, u32, u32, *const n::Bytes, *mut u32, *mut n::Error) -> i32;
 pub(crate) type Observation = unsafe extern "C" fn(u64, *mut n::Buffer, *mut n::Error) -> i32;
 type Destroy = unsafe extern "C" fn(u64, *mut n::Error) -> i32;
 type Options = unsafe extern "C" fn(u64, u32, *const n::Bytes, *mut n::Error) -> i32;
@@ -101,7 +103,8 @@ pub struct AndroidMediaLibrary {
     pub(crate) observations: std::sync::Mutex<crate::stream_observation::ObservationRegistry>,
     capabilities: Capabilities,
     size_capabilities: Option<SizeCapabilities>,
-    video_capabilities: Option<VideoCapabilities>,
+    video_capabilities_v1: Option<VideoCapabilitiesV1>,
+    video_capabilities_v2: Option<VideoCapabilitiesV2>,
 }
 impl AndroidMediaLibrary {
     /// # Safety
@@ -139,8 +142,12 @@ impl AndroidMediaLibrary {
                 .get::<SizeCapabilities>(b"oreach_android_sinks_capabilities_for_size_v1\0")
                 .ok()
                 .map(|s| *s),
-            video_capabilities: library
-                .get::<VideoCapabilities>(b"oreach_android_sinks_video_capabilities_v1\0")
+            video_capabilities_v1: library
+                .get::<VideoCapabilitiesV1>(b"oreach_android_sinks_video_capabilities_v1\0")
+                .ok()
+                .map(|s| *s),
+            video_capabilities_v2: library
+                .get::<VideoCapabilitiesV2>(b"oreach_android_sinks_video_capabilities_v2\0")
                 .ok()
                 .map(|s| *s),
             observation: library
@@ -159,11 +166,30 @@ impl AndroidMediaLibrary {
         width: u32,
         height: u32,
         fps: u32,
+        codec: &str,
     ) -> MediaResult<u32> {
-        // 旧原生库没有私有查询导出时保守返回 0，冻结的 v1 sink 布局不变。
+        // 兼容旧库：v1 ABI 仅允许 H.264；高级 codec 必须有显式 v2 查询。
         let mut capabilities = 0;
-        if let Some(query) = self.video_capabilities {
+        if let Some(query) = self.video_capabilities_v2 {
+            let codec = bytes(codec.as_bytes());
+            checked(|e| unsafe {
+                query(handle, width, height, fps, &codec, &mut capabilities, e)
+            })?;
+        } else if let Some(query) = self.video_capabilities_v1 {
+            if codec != "h264" {
+                return Err(failure(
+                    MediaErrorCode::Unsupported,
+                    MediaStage::Decode,
+                    "旧 Android native library 仅支持 H.264 能力查询",
+                ));
+            }
             checked(|e| unsafe { query(handle, width, height, fps, &mut capabilities, e) })?;
+        } else if codec != "h264" {
+            return Err(failure(
+                MediaErrorCode::Unsupported,
+                MediaStage::Decode,
+                "Android native library 缺少 codec 能力查询",
+            ));
         }
         Ok(capabilities)
     }

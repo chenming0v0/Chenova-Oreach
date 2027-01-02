@@ -50,11 +50,15 @@ pub(crate) fn audio_capabilities() -> AudioCapabilities {
     audio::probe().unwrap_or_else(|_| audio::muted_capabilities())
 }
 pub(crate) fn codecs(encoder: &encoder::SelectedEncoder) -> Vec<CodecCapability> {
+    // HEVC/AV1 are advertised only for known hardware backends; SDR 8-bit is the sole mode.
+    if encoder.codec() != VideoCodec::H264 && encoder.hardware() != Some(true) {
+        return Vec::new();
+    }
     encoder
         .modes
         .iter()
         .map(|&(max_width, max_height, max_fps)| CodecCapability {
-            codec: VideoCodec::H264,
+            codec: encoder.codec(),
             max_width,
             max_height,
             max_fps,

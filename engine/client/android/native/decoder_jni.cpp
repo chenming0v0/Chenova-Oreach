@@ -43,13 +43,19 @@ int video_setup(void* userdata, const oreach_media_video_format_v1* f, oreach_me
         auto& o = *static_cast<Owner*>(userdata); std::lock_guard<std::mutex> guard(o.video_mutex);
         if (!valid(f) || f->reserved || f->width == 0 || f->height == 0 || f->width > 8192 || f->height > 8192 || f->fps == 0 || f->fps > 240)
             return result(error, OREACH_MEDIA_INVALID_INPUT, OREACH_MEDIA_STAGE_DECODE);
-        if (f->codec != OREACH_MEDIA_CODEC_H264 || f->bit_depth != 8 || f->hdr || f->colorspace > 1)
-            return result(error, OREACH_MEDIA_UNSUPPORTED, OREACH_MEDIA_STAGE_DECODE, "Android sink 当前支持 H.264 SDR/8-bit");
+        if ((f->codec != OREACH_MEDIA_CODEC_H264 && f->codec != OREACH_MEDIA_CODEC_HEVC && f->codec != OREACH_MEDIA_CODEC_AV1) || f->bit_depth != 8 || f->hdr || f->colorspace > 1)
+            return result(error, OREACH_MEDIA_UNSUPPORTED, OREACH_MEDIA_STAGE_DECODE, "Android sink 仅支持 H.264/HEVC/AV1 SDR/8-bit");
         if (!o.video_clean) return result(error, OREACH_MEDIA_BUSY, OREACH_MEDIA_STAGE_DECODE);
         if (o.video_cancelled) return result(error, OREACH_MEDIA_CANCELLED, OREACH_MEDIA_STAGE_DECODE);
         Env env(o.vm); if (!env.env) return result(error, OREACH_MEDIA_NATIVE_FAILURE, OREACH_MEDIA_STAGE_DECODE);
         o.video_clean = false; o.video_stopped = false;
-        return call_result(o, env, env->CallIntMethod(o.bridge, methods.video_setup, f->width, f->height, f->fps, f->colorspace), false, error);
+        const char* codec = f->codec == OREACH_MEDIA_CODEC_H264 ? "h264" :
+                            f->codec == OREACH_MEDIA_CODEC_HEVC ? "hevc" : "av1";
+        jstring codec_name = env->NewStringUTF(codec);
+        if (!codec_name) { exception(env.env); return result(error, OREACH_MEDIA_INTERNAL, OREACH_MEDIA_STAGE_DECODE); }
+        int rc = env->CallIntMethod(o.bridge, methods.video_setup, f->width, f->height, f->fps, f->colorspace, codec_name);
+        env->DeleteLocalRef(codec_name);
+        return call_result(o, env, rc, false, error);
     });
 }
 int video_start(void* userdata, oreach_media_error_v1* error) {
@@ -66,12 +72,12 @@ int video_submit(void* userdata, const oreach_media_video_frame_v1* packet, orea
     return guarded(error, OREACH_MEDIA_STAGE_DECODE, [&] {
         auto& o = *static_cast<Owner*>(userdata); std::lock_guard<std::mutex> guard(o.video_mutex);
         if (o.video_stopped) return result(error, OREACH_MEDIA_OK, OREACH_MEDIA_STAGE_DECODE);
-        if (!valid(packet) || !same_context(o, packet->context) || !bytes_valid(packet->bytes, 16 * 1024 * 1024) || !packet->bytes.len || packet->pts_us > INT64_MAX)
+        if (!valid(packet) || !same_context(o, packet->context) || !bytes_valid(packet->bytes, 16 * 1024 * 1024) || !packet->bytes.len || packet->pts_us > INT64_MAX || (packet->flags & ~OREACH_MEDIA_FRAME_KEY))
             return result(error, OREACH_MEDIA_INVALID_INPUT, OREACH_MEDIA_STAGE_DECODE);
         Env env(o.vm); if (!env.env) return result(error, OREACH_MEDIA_NATIVE_FAILURE, OREACH_MEDIA_STAGE_DECODE);
         jobject data = env->NewDirectByteBuffer(const_cast<uint8_t*>(packet->bytes.data), static_cast<jlong>(packet->bytes.len));
         if (!data) { exception(env.env); return result(error, OREACH_MEDIA_INTERNAL, OREACH_MEDIA_STAGE_DECODE); }
-        int rc = env->CallIntMethod(o.bridge, methods.video_submit, data, static_cast<jlong>(packet->frame_index), static_cast<jlong>(packet->pts_us));
+        int rc = env->CallIntMethod(o.bridge, methods.video_submit, data, static_cast<jlong>(packet->frame_index), static_cast<jlong>(packet->pts_us), static_cast<jboolean>((packet->flags & OREACH_MEDIA_FRAME_KEY) != 0));
         env->DeleteLocalRef(data); return call_result(o, env, rc, false, error);
     });
 }
@@ -124,10 +130,10 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
     methods.ctor = env->GetMethodID(bridge, "<init>", "(JLandroid/view/Surface;)V");
     methods.options = env->GetMethodID(bridge, "options", "(Ljava/lang/String;Z)V");
     methods.capabilities = env->GetStaticMethodID(selector, "capabilities", "(II)Ljava/lang/String;");
-    methods.video_capabilities = env->GetMethodID(bridge, "videoCapabilities", "(III)I");
-    methods.video_setup = env->GetMethodID(bridge, "videoSetup", "(IIII)I");
+    methods.video_capabilities = env->GetMethodID(bridge, "videoCapabilities", "(IIILjava/lang/String;)I");
+    methods.video_setup = env->GetMethodID(bridge, "videoSetup", "(IIIILjava/lang/String;)I");
     methods.video_start = env->GetMethodID(bridge, "videoStart", "()I");
-    methods.video_submit = env->GetMethodID(bridge, "videoSubmit", "(Ljava/nio/ByteBuffer;JJ)I");
+    methods.video_submit = env->GetMethodID(bridge, "videoSubmit", "(Ljava/nio/ByteBuffer;JJZ)I");
     methods.video_stop = env->GetMethodID(bridge, "videoStop", "()V");
     methods.video_detach = env->GetMethodID(bridge, "videoDetach", "()V");
     methods.video_cleanup = env->GetMethodID(bridge, "videoCleanup", "()I");

@@ -3,6 +3,7 @@
 mod backend;
 mod capabilities;
 mod checks;
+mod codec;
 mod events;
 mod input;
 pub mod native;
@@ -19,6 +20,7 @@ mod validation;
 
 pub use backend::*;
 pub use capabilities::*;
+pub use codec::*;
 pub use events::*;
 pub use input::*;
 pub use pairing::*;

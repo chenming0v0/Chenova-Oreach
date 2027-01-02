@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/** 仅将冻结 ABI 的完整 AVC AU 还原成上游 bufferList；NAL 内容不作任何改写。 */
+/** Converts framed AVC/HEVC Annex-B access units; AV1 remains opaque low-overhead OBU data. */
 final class AnnexBUnits {
     static final class Parameter {
         final byte[] bytes;
@@ -19,11 +19,19 @@ final class AnnexBUnits {
     byte[] picture;
     boolean idr;
 
-    static AnnexBUnits copy(ByteBuffer borrowed) {
+    static AnnexBUnits copy(ByteBuffer borrowed, String codec, boolean keyFrame) {
         ByteBuffer view = borrowed.duplicate();
         byte[] data = new byte[view.remaining()];
         view.get(data);
         AnnexBUnits result = new AnnexBUnits();
+        if ("av1".equals(codec)) {
+            if (data.length == 0) throw new IllegalArgumentException("空 AV1 OBU access unit");
+            result.picture = data;
+            result.idr = keyFrame;
+            return result;
+        }
+        boolean hevc = "hevc".equals(codec);
+        if (!hevc && !"h264".equals(codec)) throw new IllegalArgumentException("未知 video codec");
         ByteArrayOutputStream picture = new ByteArrayOutputStream(data.length);
         int start = nextStart(data, 0);
         if (start < 0) throw new IllegalArgumentException("缺少 Annex-B 起始码");
@@ -35,21 +43,25 @@ final class AnnexBUnits {
             int header = start + (data[start + 2] == 1 ? 3 : 4);
             int next = nextStart(data, header);
             int end = next < 0 ? data.length : next;
-            if (header >= end || (data[header] & 0x80) != 0) {
-                throw new IllegalArgumentException("无效 AVC NAL 头");
-            }
-            int type = data[header] & 0x1f;
-            if (type == 7 || type == 8) {
-                result.parameters.add(new Parameter(Arrays.copyOfRange(data, start, end),
-                        type == 7 ? MoonBridge.BUFFER_TYPE_SPS : MoonBridge.BUFFER_TYPE_PPS));
+            if (header >= end || (data[header] & 0x80) != 0 || (hevc && header + 1 >= end) ||
+                    (hevc && (data[header + 1] & 0x07) == 0))
+                throw new IllegalArgumentException("无效 video NAL 头");
+            int type = hevc ? ((data[header] >> 1) & 0x3f) : (data[header] & 0x1f);
+            if (hevc && type == 32) {
+                result.parameters.add(new Parameter(Arrays.copyOfRange(data, start, end), MoonBridge.BUFFER_TYPE_VPS));
+            } else if ((hevc && type == 33) || (!hevc && type == 7)) {
+                result.parameters.add(new Parameter(Arrays.copyOfRange(data, start, end), MoonBridge.BUFFER_TYPE_SPS));
+            } else if ((hevc && type == 34) || (!hevc && type == 8)) {
+                result.parameters.add(new Parameter(Arrays.copyOfRange(data, start, end), MoonBridge.BUFFER_TYPE_PPS));
             } else {
                 picture.write(data, start, end - start);
-                hasSlice |= type == 1 || type == 5;
-                result.idr |= type == 5;
+                hasSlice |= hevc ? type <= 31 : (type == 1 || type == 5);
+                result.idr |= hevc ? type >= 16 && type <= 23 : type == 5;
             }
             start = end;
         }
-        if (!hasSlice) throw new IllegalArgumentException("AU 没有 AVC 图像 slice");
+        if (!hasSlice) throw new IllegalArgumentException("AU 没有 video picture slice");
+        if (keyFrame && !result.idr) throw new IllegalArgumentException("随机访问标记与 video access unit 不一致");
         result.picture = picture.toByteArray();
         return result;
     }

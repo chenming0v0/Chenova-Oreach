@@ -13,6 +13,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 namespace logging { class deinit_t; }
@@ -49,6 +50,7 @@ struct PairAttempt {
 struct StreamConfiguration {
   int width=0, height=0, fps=0, encoder_bitrate_kbps=0;
   uint64_t revision=0;
+  std::string codec="h264";
 };
 /** @brief 单个 C ABI 句柄；control 只串行控制入口，取消独立于该锁。 */
 struct Host {
@@ -100,4 +102,7 @@ void cancel_pairing(Host &, const Json *);
 void input_event(int kind, double x = 0, double y = 0, int action = 0, std::string_view text = {},
   uint32_t pointer_id = 0, int key_code = 0, int modifiers = 0, int flags = 0, double pressure = 1);
 bool supported_mode(const Host &host, int width, int height, int fps);
+bool supported_codec_mode(const Host &host, std::string_view codec, int width, int height, int fps);
+std::string codec_for_format(int format);
+int format_for_codec(std::string_view codec);
 }

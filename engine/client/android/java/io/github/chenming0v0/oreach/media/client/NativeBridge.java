@@ -31,7 +31,7 @@ public final class NativeBridge implements DecoderEvents {
         synchronized (streamAudio) { streamAudio.remove(surface); }
     }
     private volatile StreamOutputObservation observation;
-    private String forcedCodec = "";
+    private String forcedImplementation = "";
     private boolean muted;
     private long received, decoded, presented, audioPackets, audioDecoded, audioPlayed, lastPts, lastTime, drops;
     private long lastStatisticsNs;
@@ -46,19 +46,22 @@ public final class NativeBridge implements DecoderEvents {
     public static void initialize() { /* 类初始化完成后 JNI 缓存已登记。 */ }
     public static String capabilities() throws Exception { return MoonlightCapabilities.capabilities(); }
     public static String capabilities(int width, int height) throws Exception { return MoonlightCapabilities.capabilities(width, height); }
+    public static String modeEvidence(String codec, int width, int height, int fps) throws Exception {
+        return MoonlightCapabilities.modeEvidence(codec, width, height, fps);
+    }
     public static native void detachSurface(Surface surface);
     private static native void nativeEvent(long owner, int kind, int status, long frame, long pts, long timeUs, long value, String payload);
-    public void options(String codec, boolean isMuted) { forcedCodec = codec; muted = isMuted; }
-    public int videoCapabilities(int w, int h, int fps) { return video.capabilities(w, h, fps, forcedCodec); }
-    public int videoSetup(int w, int h, int fps, int color) {
-        int result = videoResult(video.setup(w, h, fps, color, forcedCodec));
+    public void options(String forcedCodec, boolean isMuted) { forcedImplementation = forcedCodec == null ? "" : forcedCodec; muted = isMuted; }
+    public int videoCapabilities(int w, int h, int fps, String codec) { return video.capabilities(w, h, fps, codec, forcedImplementation); }
+    public int videoSetup(int w, int h, int fps, int color, String codec) {
+        int result = videoResult(video.setup(w, h, fps, color, codec, forcedImplementation));
         if (result == 0) frameFeed = VideoFrameFeed.begin(surface, w, h, fps);
         return result;
     }
     public int videoStart() { return videoResult(video.start()); }
-    public int videoSubmit(ByteBuffer data, long frame, long pts) {
+    public int videoSubmit(ByteBuffer data, long frame, long pts, boolean keyFrame) {
         synchronized (statisticsLock) { received++; }
-        int rc = video.submit(data, frame, pts);
+        int rc = video.submit(data, frame, pts, keyFrame);
         synchronized (statisticsLock) { if (rc == 1) drops++; }
         statistics();
         return videoResult(rc);

@@ -75,7 +75,13 @@ def main():
             for activity in ET.parse(original).findall('./application/activity'):
                 assert activity.attrib[android_name] in actual_activities
     fields = re.findall(r'field\((MediaCodecDecoderRenderer|MediaCodecHelper)\.class, "(\w+)"\)', text(JAVA / 'MoonlightAccess.java'))
-    assert len(fields) == 8
+    expected_fields = {
+        ('MediaCodecDecoderRenderer', name) for name in [
+            'videoDecoder', 'lastTimestampUs', 'numFramesOut', 'codecRecoveryAttempts', 'rendererThread',
+            'codecRecoveryMonitor', 'avcDecoder', 'hevcDecoder', 'av1Decoder',
+        ]
+    } | {('MediaCodecHelper', 'preferredDecoders')}
+    assert len(fields) == len(expected_fields) and set(fields) == expected_fields
     for cls, field in fields:
         upstream = renderer if cls == 'MediaCodecDecoderRenderer' else helper
         assert re.search(r'private [^;\n]*\b' + field + r'\b', upstream), field
@@ -90,14 +96,22 @@ def main():
     compat = text(BASE / 'compat/com/limelight/nvstream/jni/MoonBridge.java')
     for constant in set(re.findall(r'MoonBridge\.([A-Z_0-9]+)', renderer)):
         assert re.search(r'\b' + constant + r'\b', compat), constant
-    # 真实工厂→上游输入/输出、错误及销毁接线，拒绝在胶水内另建解码状态机。
-    for token in ['new MoonlightDecoder(surface, this)', 'video.submit(data, frame, pts)', 'MoonlightCapabilities.capabilities()',
+    # 真实工厂→上游输入/输出、错误及销毁接线；codec token 与实现覆盖分开传递。
+    for token in ['new MoonlightDecoder(surface, this)', 'video.submit(data, frame, pts, keyFrame)',
+                  'video.capabilities(w, h, fps, codec, forcedImplementation)',
+                  'video.setup(w, h, fps, color, codec, forcedImplementation)', 'MoonlightCapabilities.capabilities()',
                   'video.decodedCount()', 'emit(5,', 'emit(6,', 'emit(8,', 'emit(9,', 'emit(10,', 'emit(11,']:
         assert token in bridge, token
-    for token in ['new MoonlightRenderer(', 'renderer.setup(MoonBridge.VIDEO_FORMAT_H264', 'renderer.start()',
-                  'renderer.submitDecodeUnit(parameter.bytes', 'renderer.submitPicture(units.picture, frame, pts',
-                  'MoonBridge.DR_NEED_IDR', 'events.needIdr(); return 1;', 'current.prepareForStop()',
-                  'renderer.stop()', 'renderer.cleanup()', 'callbacks.quitSafely(); callbacks.join()', 'setUncaughtExceptionHandler']:
+    capabilities = text(JAVA / 'MoonlightCapabilities.java')
+    for token in ['select(String codec, int width, int height, int fps, String forcedImplementation)',
+                  'candidate.getName().equals(forcedImplementation)', 'eligible(candidate, codec, width, height, fps)']:
+        assert token in capabilities, token
+    for token in ['new MoonlightRenderer(', 'MoonBridge.VIDEO_FORMAT_AV1_MAIN8', 'MoonBridge.VIDEO_FORMAT_H265',
+                  'MoonBridge.VIDEO_FORMAT_H264', 'renderer.setup(format, width, height, fps)', 'renderer.start()',
+                  'AnnexBUnits.copy(borrowed, selection.codec, keyFrame)', 'renderer.submitDecodeUnit(parameter.bytes',
+                  'renderer.submitPicture(units.picture, frame, pts', 'MoonBridge.DR_NEED_IDR', 'events.needIdr(); return 1;',
+                  'current.prepareForStop()', 'renderer.stop()', 'renderer.cleanup()', 'callbacks.quitSafely(); callbacks.join()',
+                  'setUncaughtExceptionHandler']:
         assert token in decoder, token
     for token in ['extends MediaCodecDecoderRenderer', 'super.initializeDecoder(throwOnCodecError)',
                   'super.submitDecodeUnit(bytes, bytes.length, MoonBridge.BUFFER_TYPE_PICDATA',

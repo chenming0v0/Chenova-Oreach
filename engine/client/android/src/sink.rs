@@ -82,11 +82,21 @@ impl NativeSinkFactory for AndroidSinkFactory {
         options: &StreamOptions,
         events: n::Events,
     ) -> MediaResult<Box<dyn NativeSinkOwner>> {
-        if options.codec != VideoCodec::H264 || options.bit_depth != 8 || options.hdr {
+        if options.bit_depth != 8 || options.hdr {
             return Err(failure(
                 MediaErrorCode::Unsupported,
                 MediaStage::Decode,
-                "Android sink 当前支持 H.264 SDR/8-bit",
+                "Android sink 仅支持 SDR/8-bit",
+            ));
+        }
+        if !matches!(
+            options.codec,
+            VideoCodec::H264 | VideoCodec::Hevc | VideoCodec::Av1
+        ) {
+            return Err(failure(
+                MediaErrorCode::Unsupported,
+                MediaStage::Decode,
+                "Android sink 不支持所选视频编码",
             ));
         }
         let mut observations = self.library.observations.lock().unwrap();
@@ -128,6 +138,11 @@ impl NativeSinkFactory for AndroidSinkFactory {
         };
         observations.bind(handle, owner.state.clone());
         drop(observations);
+        let codec = match options.codec {
+            VideoCodec::H264 => "h264",
+            VideoCodec::Hevc => "hevc",
+            VideoCodec::Av1 => "av1",
+        };
         let configured = checked(|e| unsafe {
             (self.library.options)(
                 handle,
@@ -137,8 +152,13 @@ impl NativeSinkFactory for AndroidSinkFactory {
             )
         })
         .and_then(|()| {
-            self.library
-                .video_capabilities(handle, options.width, options.height, options.fps)
+            self.library.video_capabilities(
+                handle,
+                options.width,
+                options.height,
+                options.fps,
+                codec,
+            )
         });
         match configured {
             // factory 返回后协议立即复制此表，必须在此之前完成选项与能力配置。

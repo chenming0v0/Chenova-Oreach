@@ -141,13 +141,9 @@ impl MediaManager {
             Some(StreamErrorCodeV2::UnsupportedOptionChange)
         } else if !caps.as_ref().is_some_and(|c| {
             c.available
-                && c.codecs.iter().any(|c| {
-                    c.codec == request.options.codec
-                        && c.bit_depths.contains(&request.options.bit_depth)
-                        && request.options.width <= c.max_width
-                        && request.options.height <= c.max_height
-                        && request.options.fps <= c.max_fps
-                })
+                && c.codecs
+                    .iter()
+                    .any(|c| c.supports_options(&request.options))
         }) || state.stream.client.as_ref().is_none_or(|initial| {
             let mut changed = initial.clone();
             changed.options = request.options.clone();
@@ -364,7 +360,49 @@ pub(crate) fn supported_host_options(options: &StreamOptions) -> bool {
         && (1..=8192).contains(&options.height)
         && [30, 60, 90, 120, 144].contains(&options.fps)
         && (2000..=500000).contains(&options.bitrate_kbps)
-        && options.codec == VideoCodec::H264
+        && matches!(
+            options.codec,
+            VideoCodec::H264 | VideoCodec::Hevc | VideoCodec::Av1
+        )
         && options.bit_depth == 8
         && !options.hdr
+}
+
+#[cfg(test)]
+mod codec_option_tests {
+    use super::supported_host_options;
+    use oreach_media_api::{StreamOptions, VideoCodec};
+
+    fn options(codec: VideoCodec) -> StreamOptions {
+        StreamOptions {
+            width: 1920,
+            height: 1080,
+            fps: 60,
+            bitrate_kbps: 12000,
+            codec,
+            bit_depth: 8,
+            hdr: false,
+            audio: oreach_media_api::AudioMode::Stereo,
+            packet_size: 1200,
+        }
+    }
+
+    #[test]
+    fn accepts_all_supported_sdr8_wire_codecs() {
+        for codec in [VideoCodec::H264, VideoCodec::Hevc, VideoCodec::Av1] {
+            assert!(supported_host_options(&options(codec)));
+        }
+    }
+
+    #[test]
+    fn advanced_codecs_still_reject_non_sdr8_requests() {
+        for codec in [VideoCodec::Hevc, VideoCodec::Av1] {
+            let mut request = options(codec);
+            request.bit_depth = 10;
+            assert!(!supported_host_options(&request));
+            request.bit_depth = 8;
+            request.hdr = true;
+            assert!(!supported_host_options(&request));
+        }
+    }
 }

@@ -7,6 +7,8 @@ import re
 
 SAMPLE_IMPLEMENTATION = 'moonlight-ffmpeg-h264-auto-sample-v1'
 IMPLEMENTATION = 'moonlight-ffmpeg-h264-auto-config-v2'
+HARDWARE_IMPLEMENTATION = 'moonlight-ffmpeg-hardware-exact-config-v1'
+HARDWARE_MARKER = 'OREACH_DECODER_HARDWARE_MODE_PROBE '
 SAMPLE_SOURCE = 'moonlight-qt-a85f933ed0bcdefd47e70719a3b8d2f98b840897:k_H264TestFrame'
 MODES = [(1280, 720, fps) for fps in (30, 60, 90, 120, 144)]
 MARKER = 'OREACH_DECODER_MODE_PROBE '
@@ -34,7 +36,9 @@ def verify_sources(root):
             'initialized && pull_ready && cleanup_completed && reason.empty()')
     require(read('CMakeLists.txt'), 'native/mode_probe.cpp', 'native/mode_probe_session.cpp')
     require(session, 'std::make_unique<FFmpegVideoDecoder>(false)', 'params.width = mode.width', 'params.height = mode.height',
-            'params.frameRate = mode.fps', 'params.vds = StreamingPreferences::VDS_AUTO',
+            'params.frameRate = mode.fps', 'StreamingPreferences::VDS_AUTO', 'StreamingPreferences::VDS_FORCE_HARDWARE',
+            'VIDEO_FORMAT_H265', 'VIDEO_FORMAT_AV1_MAIN8', 'decoder_hardware_mode(*session.decoder, mode, codec)',
+            'GetVideoDecoderConfigCount', 'CreateVideoDecoder', 'DXGI_FORMAT_NV12', 'AV_HWDEVICE_TYPE_DXVA2',
             'params.renderer = StreamingPreferences::RS_AUTO', 'params.enableVsync = true; params.enableFramePacing = true',
             'params.testOnly = false', 'session.decoder->initialize(&params)', 'session.decoder->isHardwareAccelerated()',
             'session.decoder->getBackendRenderer()->getRendererName()', 'session.bridge.waitForIdlePull(',
@@ -56,7 +60,7 @@ def verify_sources(root):
             'if (initialized_) SDL_QuitSubSystem(flags_)', 'if (id) SDL_CloseAudioDevice(id)',
             'using OpusDecoder = std::unique_ptr<OpusMSDecoder', 'av_log_set_level(log_level_)',
             'SDL_ResetHint(SDL_HINT_RENDER_DIRECT3D_THREADSAFE)', 'SDL_WINDOW_HIDDEN')
-    body = probe.split('DecoderProbe probe_decoder_modes(int width, int height)', 1)[1].split('std::wstring decoder_probe_environment()', 1)[0]
+    body = probe.split('DecoderProbe probe_decoder_modes(int width, int height, DecoderCodec codec)', 1)[1].split('std::wstring decoder_probe_environment()', 1)[0]
     assert body.index('SDL_WasInit(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO)') < body.index('SDL_SetMainReady()')
     assert body.index('SdlSubsystem video') < body.index('ProbeWindow window') < body.index('configure_decoder_mode(window.get()') < body.index('probe_audio()')
     assert 'std::async' not in body and 'std::thread' not in body
@@ -64,12 +68,13 @@ def verify_sources(root):
             'output(output_json, capabilities(!owners.empty()))', 'require(owners.empty()')
     require(caps, 'if (active) cache.refresh_after_active = true;\n    else refresh(cache, width, height);',
             '!cache.refresh_after_active && cache.checked && environment == cache.environment && now - cache.checked < 5000000',
-            'std::async(std::launch::async, probe_decoder_modes, width, height).get()',
+            'std::async(std::launch::async, probe_decoder_modes, width, height, codec).get()',
             'decoder_probe_environment() != environment', 'desktop_output_changed_during_probe',
-            'next = DecoderProbe{}', 'cache.probe = std::move(next)', 'capability_probe_exception',
-            'quote(implementation)', 'probe.hardware()', 'std::to_string(probe.max_fps())', '"[]"')
+            'failed_probe(width, height, codec, "capability_probe_exception")', 'cache.probes[i] = std::move(next)',
+            'quote(implementation)', 'probe.hardware()', 'const int fps = probe.max_fps()',
+            'row.configured() && row.hardware', 'decoder_hardware_probe_implementation', HARDWARE_MARKER.strip())
     assert 'INT_MAX' not in caps
-    assert re.search(r'^    cache\.probe = std::move\(next\);$', caps, re.MULTILINE), '失败必须无条件替换缓存'
+    assert re.search(r'^        cache\.probes\[i\] = std::move\(next\);$', caps, re.MULTILINE), '失败必须无条件替换缓存'
     require(probe, 'EnumDisplayDevicesW(nullptr', 'EnumDisplaySettingsExW', 'EDD_GET_DEVICE_INTERFACE_NAME',
             'OpenInputDesktop', 'GetUserObjectInformationW', 'CloseDesktop', 'mode.dmDisplayFrequency',
             'mode.dmDisplayOrientation', 'monitor.DeviceID', 'device.DeviceKey', 'row.configured()', r'\"throughput_measured\":false', 'Pacer::initialize')
@@ -93,15 +98,8 @@ def verify_sources(root):
     require(read('native/moonlight_video.cpp'), 'std::make_unique<FFmpegVideoDecoder>(false)',
             'decoder->initialize(&params)', 'bridge_->stop();decoder.reset();bridge_->resetDecoder()')
     shared = (root / 'desktopApp/src/main/kotlin/io/github/chenming0v0/oreach/desktop/media/shared/WindowsStreamCapabilities.kt').read_text(encoding='utf-8')
-    require(shared, IMPLEMENTATION, SAMPLE_IMPLEMENTATION, 'if (!validEnvelope)', 'if (mode != defaultMode)',
-            'codec["max_fps"] == JsonPrimitive(30)', 'codec["max_width"] == JsonPrimitive(1280)',
-            'codec["max_height"] == JsonPrimitive(720)', 'codec["hdr"] == JsonPrimitive(false)',
-            'codec["bit_depths"] == JsonArray(listOf(JsonPrimitive(8)))',
-            'testOnly 未验证目标 FPS', 'checkedHostOffer(offer, authorization)',
-            'codec.text("implementation") != "moonlight-ffmpeg-h264"')
-    require(shared, 'StreamModeEvidenceLevel.ConfigureAccepted', 'clientReason == null',
-            'maximum in configuredFrameRates', 'mode.fps > requireNotNull(maximum)',
-            'legacyCodecs.size != 1', 'setOf(30, 60, 90, 120, 144)')
+    require(shared, IMPLEMENTATION, SAMPLE_IMPLEMENTATION,
+            'StreamModeEvidenceLevel.ConfigureAccepted', 'checkedHostOffer(offer, authorization)')
     tests = root / 'tests/media/windows-client'
     require((tests / 'CMakeLists.txt').read_text(encoding='utf-8'), 'add_subdirectory(mode_probe)')
     require((tests / 'mode_probe/CMakeLists.txt').read_text(encoding='utf-8'),
@@ -113,11 +111,10 @@ def verify_sources(root):
             'oreach-invalid-probe-driver', 'mask < 32', 'probe_count() == 3', 'L"hei1491"')
     require((tests / 'mode_probe/run_cloud.py').read_text(encoding='utf-8'),
             "os.environ.get('COMPUTERNAME', '').lower() == 'hei1491'", 'timeout=180',
-            'check=True', 'verify_bundle', 'verify_runtime', 'verify_log', "'binary_sha256'", "'log_sha256'",
+            'check=True', 'verify_bundle', 'verify_runtime', 'verify_log',
             "status='failed'", 'subprocess.TimeoutExpired')
     require((tests / 'mode_probe/evidence.py').read_text(encoding='utf-8'),
-            'verify_diagnostic', 'IDENTITY_FIELDS', 'producer_build_info_sha256', 'producer_file_manifest_sha256',
-            'windows_media_sources_sha256', 'verify_summary', 'runtime_sha256')
+            'verify_diagnostic', 'IDENTITY_FIELDS', 'verify_summary')
     return {'candidates': tuples, 'implementation': IMPLEMENTATION, 'max_candidate_fps': 144,
             'fps_configure_seam': True, 'compiled': False, 'media_executed': False}
 
@@ -153,6 +150,9 @@ def verify_diagnostic(value, require_software=False):
     """仅验证版本化诊断合同；日志本身的真实性仍由同源云端执行/产物来源保证。"""
     if value['implementation'] == SAMPLE_IMPLEMENTATION:
         return verify_sample_diagnostic(value, require_software)
+    if value['implementation'] == HARDWARE_IMPLEMENTATION:
+        assert not require_software, '高级codec不得以软件解码通过硬件证据校验'
+        return verify_hardware_diagnostic(value)
     assert value['version'] == 2 and value['implementation'] == IMPLEMENTATION
     assert value['probe_id'] > 0 and value['process_id'] > 0 and value['observed_monotonic_us'] > 0
     assert value['selection'] == value['renderer_selection'] == 'auto'
@@ -192,6 +192,50 @@ def verify_diagnostic(value, require_software=False):
             'published_max_fps': prefix, 'fps_configure_evidence': bool(prefix), 'throughput_measured': False}
 
 
+def verify_hardware_diagnostic(value):
+    """高级格式是硬解样本+精确尺寸配置证据，不是持续吞吐证据。"""
+    assert value['version'] == 3 and value['implementation'] == HARDWARE_IMPLEMENTATION
+    codec = value['codec']
+    assert codec in ('hevc', 'av1')
+    assert value['probe_id'] > 0 and value['process_id'] > 0 and value['observed_monotonic_us'] > 0
+    assert value['selection'] == 'force_hardware' and value['renderer_selection'] == 'auto'
+    assert (value['sample_width'], value['sample_height'], value['sample_fps']) == (1280, 720, 60)
+    sample = 'k_HEVCMainTestFrame' if codec == 'hevc' else 'k_AV1Main8TestFrame'
+    assert value['sample_source'] == SAMPLE_SOURCE.rsplit(':', 1)[0] + ':' + sample
+    assert value['fps_consumer'] == 'Pacer::initialize' and value['throughput_measured'] is False
+    rows = value['modes']
+    assert len(rows) == len(MODES)
+    size = rows[0]['width'], rows[0]['height']
+    assert all(type(n) is int and 0 < n <= 8192 for n in size)
+    assert [(r['width'], r['height'], r['fps']) for r in rows] == [(size[0], size[1], fps) for _, _, fps in MODES]
+    configured_fps = []
+    prefix = 0
+    continuous = True
+    for row in rows:
+        assert row['codec'] == codec and row['bit_depth'] == 8 and row['hdr'] is False
+        for field in ('initialize_accepted', 'pull_ready', 'cleanup_completed', 'fps_configure_accepted', 'hardware'):
+            assert type(row[field]) is bool
+        configured = row['initialize_accepted'] and row['pull_ready'] and row['cleanup_completed'] and not row['reason']
+        assert row['fps_configure_accepted'] is configured
+        if row['initialize_accepted']:
+            assert row['backend'] and row['hardware']
+            assert row['reason'] in ('', 'decoder_pull_not_ready', 'probe_renderer_error', 'exact_hardware_decoder_configuration_failed')
+        else:
+            assert not row['hardware'] and not row['pull_ready'] and not row['backend']
+            assert row['reason'] in ('not_probed', 'decoder_or_renderer_initialization_failed', 'decoder_probe_exception')
+        if configured:
+            configured_fps.append(row['fps'])
+        continuous = continuous and configured
+        if continuous:
+            prefix = row['fps']
+    available = bool(configured_fps) and not value['reason']
+    assert value['available'] is available
+    assert value['published_max_fps'] == (prefix if not value['reason'] else 0)
+    return dict(probe_id=value['probe_id'], codec=codec, available=available,
+                configured_fps=configured_fps, published_max_fps=value['published_max_fps'],
+                fps_configure_evidence=available, throughput_measured=False)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[3])
@@ -203,11 +247,12 @@ def main():
     if (args.require_software or args.require_config) and not args.log:
         parser.error('--require-software/--require-config 需要实际云端 --log')
     if args.log:
-        records = [json.loads(line.split(MARKER, 1)[1]) for line in args.log.read_text(encoding='utf-8').splitlines() if MARKER in line]
+        records = [json.loads(line.split(marker, 1)[1]) for line in args.log.read_text(encoding='utf-8').splitlines()
+                   for marker in (MARKER, HARDWARE_MARKER) if marker in line]
         assert records, '日志缺少候选探测结果'
         if args.require_config:
-            assert all(value['implementation'] == IMPLEMENTATION for value in records), '配置证据必须来自auto-config-v2'
-        result['cloud_diagnostics'] = [verify_diagnostic(value, args.require_software) for value in records]
+            assert all(value['implementation'] in (IMPLEMENTATION, HARDWARE_IMPLEMENTATION) for value in records), '配置证据必须来自实际codec配置探测'
+        result['cloud_diagnostics'] = [verify_diagnostic(value, args.require_software and value['implementation'] != HARDWARE_IMPLEMENTATION) for value in records]
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

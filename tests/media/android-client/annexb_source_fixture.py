@@ -51,18 +51,21 @@ class SourceFixture:
         while nodes:
             node = nodes.pop()
             if node.type == 'method_declaration':
-                self.methods[self.text(node.child_by_field_name('name'))] = node
+                name = self.text(node.child_by_field_name('name'))
+                self.methods.setdefault(name, []).append(node)
             nodes.extend(node.named_children)
 
     def text(self, node):
         return self.source[node.start_byte:node.end_byte].decode()
 
     def call(self, name, *args):
-        node = self.methods[name]
+        candidates = self.methods[name]
+        node = next(method for method in candidates
+                    if len(method.child_by_field_name('parameters').named_children) == len(args))
         params = node.child_by_field_name('parameters').named_children
         env = {self.text(p.child_by_field_name('name')): v for p, v in zip(params, args)}
         env.update(Arrays=SimpleNamespace(copyOfRange=lambda d, a, b: bytes(d[a:b])),
-                   MoonBridge=SimpleNamespace(BUFFER_TYPE_SPS=1, BUFFER_TYPE_PPS=2))
+                   MoonBridge=SimpleNamespace(BUFFER_TYPE_VPS=3, BUFFER_TYPE_SPS=1, BUFFER_TYPE_PPS=2))
         try:
             self.evaluate(node.child_by_field_name('body'), env)
         except Returned as result:
@@ -121,7 +124,8 @@ class SourceFixture:
                 return left and child('right')
             right = child('right')
             operations = {'+': lambda: left + right, '-': lambda: left - right,
-                          '<': lambda: left < right, '>=': lambda: left >= right,
+                          '<': lambda: left < right, '<=': lambda: left <= right,
+                          '>=': lambda: left >= right, '>>': lambda: left >> right,
                           '==': lambda: left == right, '!=': lambda: left != right,
                           '&': lambda: left & right}
             return operations[operator]()
@@ -167,7 +171,11 @@ class SourceFixture:
             if kind == 'method_invocation':
                 name = self.text(node.child_by_field_name('name'))
                 obj = node.child_by_field_name('object')
-                return getattr(self.evaluate(obj, env), name)(*args) if obj else self.call(name, *args)
+                if obj:
+                    receiver = self.evaluate(obj, env)
+                    if name == 'equals': return receiver == args[0]
+                    return getattr(receiver, name)(*args)
+                return self.call(name, *args)
             name = self.text(node.child_by_field_name('type'))
             constructors = {'AnnexBUnits': lambda: SimpleNamespace(parameters=Parameters(), picture=None, idr=False),
                             'Parameter': lambda data, typ: SimpleNamespace(bytes=data, type=typ),
@@ -180,8 +188,9 @@ def check_fixtures(source, parser, fixtures):
     model = SourceFixture(source, parser)
     for fixture in fixtures:
         data = bytes.fromhex(fixture['au'])
+        codec = fixture.get('codec', 'h264')
         try:
-            result = model.call('copy', Borrowed(data))
+            result = model.call('copy', Borrowed(data), codec, fixture.get('keyframe', False))
         except ValueError:
             assert fixture.get('reject'), fixture['name']
             continue

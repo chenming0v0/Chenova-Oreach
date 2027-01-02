@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::encoder::SelectedEncoder;
+use oreach_media_api::{StreamOptions, VideoCodec};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 pub(crate) const RATES: [u32; 5] = [30, 60, 90, 120, 144];
-const IDENTITY: &[&str] = &["output", "adapter", "encoder", "backend"];
+const IDENTITY: &[&str] = &["output", "adapter", "encoder", "backend", "codec"];
+const END_IDENTITY: &[&str] = &["output", "adapter", "encoder", "backend"];
 const TUPLE: &[&str] = &["width", "height", "fps", "bit_depth", "hdr"];
 
 #[derive(Clone, Debug)]
@@ -19,48 +21,77 @@ pub(crate) struct ModeTable {
     round: u64,
     output: String,
     adapter: String,
-    encoder: SelectedEncoder,
-    tuples: BTreeMap<(u32, u32, u32), Tuple>,
+    encoders: Vec<SelectedEncoder>,
+    tuples: BTreeMap<(String, u32, u32, u32), Tuple>,
 }
 impl ModeTable {
     pub fn selected(&self) -> SelectedEncoder {
-        // 每种尺寸单独发布连续通过的帧率，避免把一块屏的能力套到另一块屏。
-        let mut encoder = self.encoder.clone();
-        for &(width, height, fps) in self.tuples.keys() {
-            if fps == RATES[0] {
-                let maximum = RATES
-                    .into_iter()
-                    .take_while(|rate| self.tuples[&(width, height, *rate)].accepted)
-                    .last();
-                if let Some(maximum) = maximum {
-                    encoder.modes.push((width, height, maximum));
-                }
-            }
-        }
-        encoder
+        self.selected_all()
+            .into_iter()
+            .find(|e| e.codec() == VideoCodec::H264)
+            .expect("complete H264 baseline")
     }
-    fn matches(&self, value: &Value) -> bool {
-        value["output"] == self.output
-            && value["adapter"] == self.adapter
-            && selected(value).as_ref() == Some(&self.encoder)
+    pub fn selected_all(&self) -> Vec<SelectedEncoder> {
+        self.encoders
+            .iter()
+            .cloned()
+            .map(|mut encoder| {
+                let codec = codec_key(encoder.codec());
+                if encoder.codec() == VideoCodec::H264 {
+                    let sizes: BTreeSet<_> = self
+                        .tuples
+                        .keys()
+                        .filter(|(c, _, _, _)| c.as_str() == codec)
+                        .map(|(_, w, h, _)| (*w, *h))
+                        .collect();
+                    for (w, h) in sizes {
+                        if let Some(fps) = RATES
+                            .into_iter()
+                            .take_while(|fps| {
+                                self.tuples
+                                    .get(&(codec.into(), w, h, *fps))
+                                    .is_some_and(|t| t.accepted)
+                            })
+                            .last()
+                        {
+                            encoder.modes.push((w, h, fps));
+                        }
+                    }
+                } else {
+                    for ((c, w, h, fps), tuple) in &self.tuples {
+                        if c.as_str() == codec && tuple.accepted {
+                            encoder.modes.push((*w, *h, *fps));
+                        }
+                    }
+                }
+                encoder
+            })
+            .collect()
+    }
+    fn matches(&self, v: &Value) -> bool {
+        let Some(candidate) = selected(v) else {
+            return false;
+        };
+        v["output"] == self.output
+            && v["adapter"] == self.adapter
+            && self.encoders.iter().any(|e| e == &candidate)
     }
     fn json(&self) -> Value {
-        json!({"round":self.round, "output":self.output, "adapter":self.adapter,
-            "implementation":self.encoder.implementation(), "hardware":self.encoder.hardware(),
-            "hardware_reason":if self.encoder.hardware().is_none() { Some("固定后端映射未知") } else { None },
-            "max_fps":self.selected().max_fps(), "level":"configure_and_idr",
-            "tuples":self.tuples.iter().map(|(&(width,height,fps),t)| json!({
-                "width":width,"height":height,"fps":fps,"bit_depth":8,"hdr":false,
-                "accepted":t.accepted,"stage":t.stage,"bitrate_bps":t.bitrate_bps
-            })).collect::<Vec<_>>()})
+        let baseline = self.selected();
+        json!({"round":self.round,"output":self.output,"adapter":self.adapter,
+            "implementation":baseline.implementation(),"hardware":baseline.hardware(),
+            "hardware_reason":if baseline.hardware().is_none(){Some("固定后端映射未知")}else{None},
+            "max_fps":baseline.max_fps(),
+            "encoders":self.encoders.iter().map(|e| json!({"codec":codec_key(e.codec()),"implementation":e.implementation(),"hardware":e.hardware()})).collect::<Vec<_>>(),
+            "level":"configure_and_idr","tuples":self.tuples.iter().map(|((codec,w,h,fps),t)| json!({"codec":codec,"width":w,"height":h,"fps":fps,"bit_depth":8,"hdr":false,"accepted":t.accepted,"stage":t.stage,"bitrate_bps":t.bitrate_bps})).collect::<Vec<_>>()})
     }
 }
 struct Pending {
     round: u64,
     output: String,
-    identity: Option<(String, SelectedEncoder)>,
+    identities: BTreeMap<String, (String, SelectedEncoder)>,
     count: usize,
-    tuples: BTreeMap<(u32, u32, u32), Tuple>,
+    tuples: BTreeMap<(String, u32, u32, u32), Tuple>,
     started: Instant,
 }
 #[derive(Default)]
@@ -100,50 +131,70 @@ impl StreamModes {
     pub fn ready(&self) -> Option<SelectedEncoder> {
         self.table.as_ref().map(ModeTable::selected)
     }
+    pub fn ready_all(&self) -> Vec<SelectedEncoder> {
+        self.table
+            .as_ref()
+            .map(ModeTable::selected_all)
+            .unwrap_or_default()
+    }
     pub fn selection_changed(&mut self, encoder: Option<&SelectedEncoder>) {
         if self
             .table
             .as_ref()
-            .is_some_and(|t| Some(&t.encoder) != encoder)
+            .is_some_and(|t| t.encoders.iter().find(|e| e.codec() == VideoCodec::H264) != encoder)
         {
             self.invalidate("selected_backend_changed");
         }
     }
-    pub fn supports_options(&self, options: &oreach_media_api::StreamOptions) -> bool {
+    pub fn supports_options(&self, o: &StreamOptions) -> bool {
         !self.retired
             && !self.failed()
-            && options.codec == oreach_media_api::VideoCodec::H264
-            && options.bit_depth == 8
-            && !options.hdr
-            && (2000..=500000).contains(&options.bitrate_kbps)
+            && o.bit_depth == 8
+            && !o.hdr
+            && (2000..=500000).contains(&o.bitrate_kbps)
             && self.table.as_ref().is_some_and(|t| {
-                t.tuples
-                    .get(&(options.width, options.height, options.fps))
-                    .is_some_and(|t| t.accepted)
+                (o.codec == VideoCodec::H264
+                    || t.encoders.iter().any(|encoder| {
+                        encoder.codec() == o.codec && encoder.hardware() == Some(true)
+                    }))
+                    && t.tuples
+                        .get(&(codec_key(o.codec).into(), o.width, o.height, o.fps))
+                        .is_some_and(|x| x.accepted)
             })
     }
     pub fn live_encoder_bitrate(&mut self, kbps: u32) {
-        if let Some(stream) = self.stream.as_mut() {
-            stream["bitrate_bps"] = json!(u64::from(kbps) * 1000);
+        if let Some(v) = self.stream.as_mut() {
+            v["bitrate_bps"] = json!(u64::from(kbps) * 1000);
         }
     }
     pub fn encoder_bitrate_kbps(&self) -> Option<u32> {
-        let bps = self.stream.as_ref()?.get("bitrate_bps")?.as_u64()?;
-        u32::try_from(bps.div_ceil(1000)).ok()
+        u32::try_from(
+            self.stream
+                .as_ref()?
+                .get("bitrate_bps")?
+                .as_u64()?
+                .div_ceil(1000),
+        )
+        .ok()
     }
-    pub fn matches_receipt(&self, receipt: &oreach_media_api::HostStreamReceiptV2) -> bool {
+    pub fn matches_receipt(&self, r: &oreach_media_api::HostStreamReceiptV2) -> bool {
         !self.retired
             && !self.failed()
             && self.stream.as_ref().is_some_and(|v| {
-                receipt.probe_round == Some(self.latest_round)
-                    && v["revision"].as_u64() == Some(receipt.config_revision.get())
-                    && v["encoder"] == receipt.encoder
-                    && v["backend"] == receipt.backend
-                    && v["width"].as_u64() == receipt.actual.width.map(u64::from)
-                    && v["height"].as_u64() == receipt.actual.height.map(u64::from)
-                    && v["fps_num"].as_u64() == receipt.actual.fps_num.map(u64::from)
-                    && v["fps_den"].as_u64() == receipt.actual.fps_den.map(u64::from)
-                    && v["bitrate_bps"].as_u64() == receipt.actual.encoder_bitrate_bps
+                r.probe_round == Some(self.latest_round)
+                    && v["revision"].as_u64() == Some(r.config_revision.get())
+                    && v["encoder"].as_str().is_some_and(|encoder| {
+                        let codec = v["codec"].as_str();
+                        matches!((codec, encoder), (Some("h264"), "libx264"))
+                            || codec.is_some_and(|codec| encoder.starts_with(&format!("{codec}_")))
+                    })
+                    && v["encoder"] == r.encoder
+                    && v["backend"] == r.backend
+                    && v["width"].as_u64() == r.actual.width.map(u64::from)
+                    && v["height"].as_u64() == r.actual.height.map(u64::from)
+                    && v["fps_num"].as_u64() == r.actual.fps_num.map(u64::from)
+                    && v["fps_den"].as_u64() == r.actual.fps_den.map(u64::from)
+                    && v["bitrate_bps"].as_u64() == r.actual.encoder_bitrate_bps
             })
     }
     pub fn expected_disconnect(&mut self) {
@@ -155,9 +206,7 @@ impl StreamModes {
         self.stream = None;
     }
     pub fn diagnostics(&self) -> Value {
-        json!({"round":self.latest_round,"pending":self.probing(),
-            "failure":if self.failed() { Some(self.failure.unwrap_or("probe_timeout")) } else { None },
-            "table":self.table.as_ref().map(ModeTable::json),"stream":self.stream})
+        json!({"round":self.latest_round,"pending":self.probing(),"failure":if self.failed(){Some(self.failure.unwrap_or("probe_timeout"))}else{None},"table":self.table.as_ref().map(ModeTable::json),"stream":self.stream})
     }
     pub fn feed(&mut self, message: &str) {
         if self.retired {
@@ -170,28 +219,35 @@ impl StreamModes {
         } else {
             return;
         };
-        let Some((stream, value)) = parsed else {
+        let Some((stream, mut v)) = parsed else {
             self.invalidate("malformed_evidence");
             return;
         };
-        // 断开到新launch探测之间，迟到的旧配置不能永久污染进程collector；真实失败仍处理。
-        if stream && self.awaiting_probe && value["event"] != "failed" {
+        // Legacy evidence may omit codec only when its actual encoder is explicitly H264.
+        if matches!(v["event"].as_str(), Some("tuple" | "configured"))
+            && v.get("codec").is_none()
+            && v["encoder"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("h264_") || name == "libx264")
+        {
+            v["codec"] = json!("h264");
+        }
+        if stream && self.awaiting_probe && v["event"] != "failed" {
             return;
         }
-        let Some(round) = value["round"].as_u64().filter(|v| *v > 0) else {
+        let Some(round) = v["round"].as_u64().filter(|r| *r > 0) else {
             self.invalidate("invalid_round");
             return;
         };
-        // stdout 有序；旧轮的迟到事件不能覆盖或恢复本轮证据。
         if round < self.latest_round {
             return;
         }
-        let valid = if stream {
-            self.stream_event(round, &value)
+        let ok = if stream {
+            self.stream_event(round, &v)
         } else {
-            self.probe_event(round, &value)
+            self.probe_event(round, &v)
         };
-        if !valid {
+        if !ok {
             self.latest_round = self.latest_round.max(round);
             self.invalidate("invalid_or_incomplete_evidence");
         }
@@ -203,7 +259,7 @@ impl StreamModes {
                     || !keys(v, &["event", "round", "output", "count"], &[])
                     || !v["count"]
                         .as_u64()
-                        .is_some_and(|n| (5..=325).contains(&n) && n % 5 == 0)
+                        .is_some_and(|n| (5..=975).contains(&n) && n % 5 == 0)
                     || output(v).is_none()
                 {
                     return false;
@@ -216,7 +272,7 @@ impl StreamModes {
                 self.pending = Some(Pending {
                     round,
                     output: output(v).unwrap().into(),
-                    identity: None,
+                    identities: BTreeMap::new(),
                     count: v["count"].as_u64().unwrap() as usize,
                     tuples: BTreeMap::new(),
                     started: Instant::now(),
@@ -231,7 +287,10 @@ impl StreamModes {
                 ) {
                     return false;
                 }
-                let Some(index) = tuple_index(v) else {
+                let Some((w, h, fps)) = tuple_index(v) else {
+                    return false;
+                };
+                let Some(codec) = v["codec"].as_str().filter(|c| parse_codec(c).is_some()) else {
                     return false;
                 };
                 let Some(accepted) = v["accepted"].as_bool() else {
@@ -267,24 +326,30 @@ impl StreamModes {
                 let Some(p) = &mut self.pending else {
                     return false;
                 };
+                let key = (codec.to_string(), w, h, fps);
                 if round != p.round
                     || v["output"] != p.output
-                    || p.tuples.contains_key(&index)
+                    || p.tuples.contains_key(&key)
                     || p.tuples.len() >= p.count
                 {
                     return false;
                 }
-                if let Some((previous_adapter, previous_encoder)) = &p.identity {
-                    if previous_encoder != &encoder
-                        || (!adapter.is_empty() && previous_adapter != adapter)
-                    {
+                if !adapter.is_empty()
+                    && p.identities
+                        .values()
+                        .any(|(previous, _)| previous != adapter)
+                {
+                    return false;
+                }
+                if let Some((old_adapter, old_encoder)) = p.identities.get(codec) {
+                    if old_encoder != &encoder || (!adapter.is_empty() && old_adapter != adapter) {
                         return false;
                     }
                 } else if !adapter.is_empty() {
-                    p.identity = Some((adapter.into(), encoder));
+                    p.identities.insert(codec.into(), (adapter.into(), encoder));
                 }
                 p.tuples.insert(
-                    index,
+                    key,
                     Tuple {
                         accepted,
                         stage: stage.into(),
@@ -297,7 +362,7 @@ impl StreamModes {
                 if !keys(
                     v,
                     &["event", "round", "count", "complete", "baseline"],
-                    &[IDENTITY],
+                    &[END_IDENTITY],
                 ) || v["complete"] != true
                     || v["baseline"] != true
                 {
@@ -306,33 +371,43 @@ impl StreamModes {
                 let Some(p) = self.pending.take() else {
                     return false;
                 };
-                let Some((adapter, encoder)) = p.identity else {
+                let Some((adapter, h264)) = p.identities.get("h264").cloned() else {
                     return false;
                 };
+                let Some(end_encoder) = SelectedEncoder::from_probe(&format!(
+                    "{} [{}]",
+                    v["encoder"].as_str().unwrap_or(""),
+                    v["backend"].as_str().unwrap_or("")
+                )) else {
+                    return false;
+                };
+                let full = p.tuples.keys().all(|(codec, w, h, _)| {
+                    RATES
+                        .iter()
+                        .all(|fps| p.tuples.contains_key(&(codec.clone(), *w, *h, *fps)))
+                });
+                let baseline = p
+                    .tuples
+                    .iter()
+                    .any(|((codec, _, _, fps), t)| codec == "h264" && *fps == 30 && t.accepted);
                 if p.started.elapsed() >= Duration::from_secs(30)
                     || round != p.round
                     || v["output"] != p.output
                     || v["adapter"] != adapter
-                    || selected(v).as_ref() != Some(&encoder)
+                    || end_encoder != h264
                     || v["count"].as_u64() != Some(p.count as u64)
                     || p.tuples.len() != p.count
-                    || p.tuples.keys().any(|&(w, h, _)| {
-                        RATES
-                            .iter()
-                            .any(|fps| !p.tuples.contains_key(&(w, h, *fps)))
-                    })
-                    || !p
-                        .tuples
-                        .iter()
-                        .any(|(&(_, _, fps), t)| fps == RATES[0] && t.accepted)
+                    || !full
+                    || !baseline
                 {
                     return false;
                 }
+                let encoders = p.identities.values().map(|(_, e)| e.clone()).collect();
                 self.table = Some(ModeTable {
                     round,
                     output: p.output,
                     adapter,
-                    encoder,
+                    encoders,
                     tuples: p.tuples,
                 });
                 true
@@ -344,22 +419,22 @@ impl StreamModes {
         if round != self.latest_round {
             return false;
         }
-        let Some(revision) = v["revision"].as_u64().filter(|v| *v > 0) else {
+        let Some(rev) = v["revision"].as_u64().filter(|r| *r > 0) else {
             return false;
         };
-        if revision < self.revision {
+        if rev < self.revision {
             return true;
         }
         match v["event"].as_str() {
             Some("begin") => {
                 if !keys(v, &["event", "round", "revision"], &[])
-                    || revision <= self.revision
+                    || rev <= self.revision
                     || self.table.is_none()
                 {
                     return false;
                 }
-                self.revision = revision;
-                self.stream_pending = Some(revision);
+                self.revision = rev;
+                self.stream_pending = Some(rev);
                 self.stream = None;
                 true
             }
@@ -376,7 +451,7 @@ impl StreamModes {
                         "stage",
                     ],
                     &[IDENTITY, TUPLE],
-                ) || self.stream_pending != Some(revision)
+                ) || self.stream_pending != Some(rev)
                     || v["stage"] != "session_created"
                 {
                     return false;
@@ -384,15 +459,21 @@ impl StreamModes {
                 let Some(table) = &self.table else {
                     return false;
                 };
-                let Some(index) = tuple_index(v) else {
+                let Some((w, h, fps)) = tuple_index(v) else {
                     return false;
                 };
-                let Some(den) = v["fps_den"].as_u64().filter(|v| *v > 0 && *v <= 1001) else {
+                let Some(codec) = v["codec"].as_str() else {
+                    return false;
+                };
+                let Some(den) = v["fps_den"].as_u64().filter(|d| *d > 0 && *d <= 1001) else {
                     return false;
                 };
                 if !table.matches(v)
-                    || !table.tuples.get(&index).is_some_and(|t| t.accepted)
-                    || v["fps_num"].as_u64() != Some(u64::from(index.2) * den)
+                    || !table
+                        .tuples
+                        .get(&(codec.into(), w, h, fps))
+                        .is_some_and(|t| t.accepted)
+                    || v["fps_num"].as_u64() != Some(u64::from(fps) * den)
                     || !v["bitrate_bps"].as_u64().is_some_and(|b| b > 0)
                 {
                     return false;
@@ -416,6 +497,21 @@ fn keys(v: &Value, base: &[&str], groups: &[&[&str]]) -> bool {
             .chain(groups.iter().flat_map(|g| g.iter()))
             .all(|k| o.contains_key(*k))
 }
+fn codec_key(c: VideoCodec) -> &'static str {
+    match c {
+        VideoCodec::H264 => "h264",
+        VideoCodec::Hevc => "hevc",
+        VideoCodec::Av1 => "av1",
+    }
+}
+fn parse_codec(c: &str) -> Option<VideoCodec> {
+    match c {
+        "h264" => Some(VideoCodec::H264),
+        "hevc" => Some(VideoCodec::Hevc),
+        "av1" => Some(VideoCodec::Av1),
+        _ => None,
+    }
+}
 fn output(v: &Value) -> Option<&str> {
     v["output"].as_str().filter(|s| {
         s.strip_prefix(r"\\.\DISPLAY").is_some_and(|n| {
@@ -428,20 +524,18 @@ fn adapter(v: &Value, empty: bool) -> Option<&str> {
         (empty && s.is_empty())
             || (s.len() <= 32
                 && s.split_once(':')
-                    .is_some_and(|(hi, lo)| hi.parse::<i32>().is_ok() && lo.parse::<u32>().is_ok()))
+                    .is_some_and(|(h, l)| h.parse::<i32>().is_ok() && l.parse::<u32>().is_ok()))
     })
 }
 fn selected(v: &Value) -> Option<SelectedEncoder> {
-    SelectedEncoder::from_probe(&format!(
-        "{} [{}]",
-        v["encoder"].as_str()?,
-        v["backend"].as_str()?
-    ))
+    SelectedEncoder::for_codec(
+        parse_codec(v["codec"].as_str()?)?,
+        &format!("{} [{}]", v["encoder"].as_str()?, v["backend"].as_str()?),
+    )
 }
 fn tuple_index(v: &Value) -> Option<(u32, u32, u32)> {
-    let dimension = |key: &str| {
-        v[key]
-            .as_u64()
+    let dim = |k: &str| {
+        v[k].as_u64()
             .filter(|n| (1..=8192).contains(n))
             .map(|n| n as u32)
     };
@@ -449,7 +543,7 @@ fn tuple_index(v: &Value) -> Option<(u32, u32, u32)> {
     if v["bit_depth"] != 8 || v["hdr"] != false || !RATES.contains(&fps) {
         return None;
     }
-    Some((dimension("width")?, dimension("height")?, fps))
+    Some((dim("width")?, dim("height")?, fps))
 }
 
 #[cfg(test)]

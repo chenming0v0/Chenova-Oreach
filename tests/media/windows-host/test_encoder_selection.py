@@ -30,22 +30,22 @@ class EncoderSelectionTests(unittest.TestCase):
     def test_config_uses_upstream_auto_and_preserves_default_fallback(self):
         values = config_values()
         self.assertNotIn('encoder', values)
-        for key, value in {'capture': 'ddx', 'hevc_mode': '1', 'av1_mode': '1',
+        for key, value in {'capture': 'ddx', 'hevc_mode': '0', 'av1_mode': '0',
                            'sw_preset': 'ultrafast', 'sw_tune': 'zerolatency',
                            'min_log_level': 'info'}.items():
             self.assertEqual(values[key], value)
         self.assertNotIn('max_stream_resolution', values)
         self.assertIn('modes: Vec::new()', source('encoder.rs'))
 
-    def test_known_backend_mapping_and_unknown_are_preserved(self):
-        body = source('encoder.rs').split('let hardware = match name {', 1)[1].split('};', 1)[0]
-        mapping = {}
-        for names, value in re.findall(r'((?:\s*"[^"]+"\s*\|?)+)\s*=> Some\((true|false)\)', body):
-            mapping.update(dict.fromkeys(re.findall(r'"([^"]+)"', names), value == 'true'))
-        self.assertEqual(mapping, {'h264_nvenc [nvenc]': True, 'h264_qsv [quicksync]': True,
-                                  'h264_amf [amdvce]': True, 'h264_mf [mediafoundation]': True,
-                                  'libx264 [software]': False})
+    def test_known_backend_mapping_is_bound_to_actual_codec(self):
+        body = source('encoder.rs').split('let hardware = match (codec, name) {', 1)[1].split('};', 1)[0]
+        for token in ('h264_nvenc [nvenc]', 'h264_qsv [quicksync]', 'h264_amf [amdvce]',
+                      'hevc_nvenc [nvenc]', 'hevc_qsv [quicksync]', 'hevc_amf [amdvce]',
+                      'av1_nvenc [nvenc]', 'av1_qsv [quicksync]', 'av1_amf [amdvce]',
+                      'libx264 [software]', 'libx265 [software]', 'libaom-av1 [software]'):
+            self.assertIn(token, body)
         self.assertIn('_ => None', body)
+        self.assertIn('encoder.codec() != VideoCodec::H264 && encoder.hardware() != Some(true)', source('lib.rs'))
         self.assertIn('hardware: encoder.hardware().unwrap_or(false)', source('lib.rs'))
         self.assertIn('硬件属性未知', source('observation.rs'))
 

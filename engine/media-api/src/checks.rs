@@ -122,14 +122,11 @@ impl ClientStartRequest {
         if self.session_id != self.offer.session_id || self.generation != self.offer.generation {
             return Err(bad(MediaStage::Authorization, "启动请求与offer租约不一致"));
         }
-        let supported = self.offer.codecs.iter().any(|cap| {
-            cap.codec == self.options.codec
-                && cap.bit_depths.contains(&self.options.bit_depth)
-                && (!self.options.hdr || cap.hdr)
-                && self.options.width <= cap.max_width
-                && self.options.height <= cap.max_height
-                && self.options.fps <= cap.max_fps
-        });
+        let supported = self
+            .offer
+            .codecs
+            .iter()
+            .any(|cap| cap.supports_options(&self.options));
         if !supported
             || (self.options.audio != AudioMode::Muted
                 && !self.offer.audio.modes.contains(&self.options.audio))

@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 data class StreamPreference(
     val revision: Long = 0, val width: Int = StreamResolution.compatibility.width, val height: Int = StreamResolution.compatibility.height,
     val fps: Int = 30, val bitrateKbps: Int = 8000, val qualityPreset: String? = "高清",
+    /** null means automatic; this is a preference, never proof of the active codec. */
+    val codec: String? = null,
 ) {
     val mode get() = StreamMode(width, height, fps)
 }
@@ -36,6 +38,12 @@ data class StreamModeEvidence(
     val mode: StreamMode, val codecImplementation: String, val role: MediaRole,
     val level: StreamModeEvidenceLevel, val owner: String, val observedAtMillis: Long,
     val unsupportedReason: String? = null,
+    /** Exact advertised wire token; legacy evidence is H.264. */
+    val codec: String = "h264",
+    /** New codecs require explicit hardware SDR8 evidence; legacy H.264 remains source-compatible. */
+    val bitDepth: Int = 8,
+    val hdr: Boolean = false,
+    val hardware: Boolean = false,
 )
 
 data class StreamConfigurationCapability(
@@ -46,9 +54,15 @@ data class StreamConfigurationCapability(
     val canConfigureNextStart: Boolean = false, val canChangeCurrent: Boolean = false,
     val reason: String = "当前平台尚未接入流配置",
 ) {
-    fun supports(mode: StreamMode): Boolean = listOf(MediaRole.Host, MediaRole.Client).all { role ->
-        modes.any { it.role == role && it.mode == mode && it.unsupportedReason == null }
-    }
+    fun supports(mode: StreamMode): Boolean = StreamConfigurationPolicy.codecPriority.any { supports(mode, it) }
+
+    fun supports(mode: StreamMode, codec: String): Boolean = codec in StreamConfigurationPolicy.supportedCodecs &&
+        listOf(MediaRole.Host, MediaRole.Client).all { role ->
+            modes.any {
+                it.role == role && it.mode == mode && it.codec == codec && it.unsupportedReason == null &&
+                    (it.bitDepth == 8 && !it.hdr && (codec == "h264" || it.hardware))
+            }
+        }
 }
 
 data class StreamAttemptKey(

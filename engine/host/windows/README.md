@@ -1,6 +1,8 @@
 # 随包 Windows Sunshine host
 
-`WindowsHost` 实现冻结 `oreach_media_api::HostBackend`，构造注入本机 `HostPaths` 与 `Arc<dyn GameStreamRoute>`。H.264 8-bit SDR 默认跟随所选显示器的像素尺寸，默认 30fps。30/60/90/120/144逐档以实际配置与IDR探测生成保守能力，固定 Sunshine 自动选择可用硬件编码器并保留软件回退；静音或经 WASAPI loopback 初始化确认的 Stereo。音视频、加密和输入协议均由固定 Sunshine 实现。
+`WindowsHost` 实现冻结 `oreach_media_api::HostBackend`，构造注入本机 `HostPaths` 与 `Arc<dyn GameStreamRoute>`。H.264 8-bit SDR 默认跟随所选显示器的像素尺寸，默认 30fps。30/60/90/120/144逐档以实际配置与IDR探测生成保守能力；HEVC Main 与 AV1 Main8 只有在锁定版实际硬件 encoder 对应模式配置、图像转换与 IDR 检查通过后才逐个精确模式提供。H.264 保留软件回退，高级格式不把软件或未知实现发布成硬件能力；静音或经 WASAPI loopback 初始化确认的 Stereo。音视频、加密和输入协议均由固定 Sunshine 实现。
+
+Windows host 现在按实际可探测格式构造能力：H.264 按每个尺寸从 30fps 起连续成功的模式发布兼容上限；HEVC/AV1 仅逐条发布成功的精确 SDR8 `(codec,width,height,fps)` tuple，且要求已识别硬件 encoder。配置开关、候选名称或客户端解码能力本身都不是能力证据。真实 RTSP configured 观察需携带同一 codec 并匹配本轮 probe 表，回执前还会核对实际会话格式。精确矩阵和 stdout 字段见 `upstream/STREAM-MODES.md`。
 
 ## 管理器装配
 
@@ -35,7 +37,7 @@ Windows `display_id` 直接使用 `enumerate_displays()` 返回的 GDI 输出名
 随包路径：
 
 - `resources/media/sunshine/sunshine.exe`
-- 同目录 `oreach-host-build.json`，固定 revision、integration=2 和 exe hash
+- 同目录 `oreach-host-build.json`，固定 revision 与 integration=2
 - `assets/`：实际构建 WebUI、shaders、Desktop封面及上游公共/Windows资源
 - 实际 PE 审计所需 DLL。特别补齐上游通过 LoadLibrary 使用的 `zlib1.dll`；不能只扫描静态 import table。本地 stage 复制构建根 DLL，构建 owner 仍需补齐并审计依赖。
 - `LICENSE.Sunshine`，发行总许可清单需同时包含 GPLv3、libvirtualhid MIT/HIDMaestro MIT 及实际媒体依赖许可；完整源码资产包含本补丁和所有锁定源。
@@ -48,7 +50,7 @@ CMake 不负责全局 CI、安装器或发行清单。Windows 10 1903+ manifest 
 
 prepare 校验活动显示、普通输入桌面、资源/构建标记与实际编码探测；内核 IP Helper 核对 HTTP/HTTPS/RTSP/WebUI 监听所属 PID，加真实 serverinfo 和证书指纹后返回。Sunshine 三路 UDP 在 launch 时才出现，HostActive 时再核对。启动前端口 preflight 仅用于尽早报告，最终 bind/Ready 仍是权威结果；端口被占用时最多等待 2 秒（期间可取消），仍被占用才返回 port_in_use。
 
-没有活动显示返回 capture_unavailable；最终 `Found H.264 encoder` 记录固定上游的实际选择，据此关联 implementation 与硬件属性；完整精确模式轮次成功后才发布能力，候选日志不构成 Ready。未知实现保留名称，以 false 发布冻结硬件字段并在诊断中标记未知。已运行时检测显示拔除、锁屏/安全桌面、lease 撤销或进程异常，关闭路由并停 host。Windows 桌面发行版在正常启动时取得管理员权限。每次连接或重连启动的 Sunshine 都继承同一权限，获准的键鼠输入可以操作交互桌面上的任务管理器等管理员窗口。
+没有活动显示返回 capture_unavailable；H.264 baseline 的 `Found H.264 encoder` 记录固定上游实际选择。各格式实际 encoder/backend 身份及模式以完整 probe tuple 为准，configured 事件再报告实际 session codec 与编码参数。只有完整精确模式轮次成功后才发布能力，候选日志不构成 Ready。未知实现保留名称，但不宣称高级硬件能力，并在诊断中标记未知。已运行时检测显示拔除、锁屏/安全桌面、lease 撤销或进程异常，关闭路由并停 host。Windows 桌面发行版在正常启动时取得管理员权限。每次连接或重连启动的 Sunshine 都继承同一权限，获准的键鼠输入可以操作交互桌面上的任务管理器等管理员窗口。
 
 ## 启动配置与自动解码边界
 

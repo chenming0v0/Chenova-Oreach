@@ -144,8 +144,8 @@ OM_EXPORT int32_t OREACH_MEDIA_CALL oreach_media_client_start_v1(uint64_t id,ore
         CONNECTION_LISTENER_CALLBACKS cl{}; DECODER_RENDERER_CALLBACKS dr{}; AUDIO_RENDERER_CALLBACKS ar{}; om::init_callbacks(*c,cl,dr,ar);
         int rc=LiStartConnection(&c->server.serverInfo,&c->stream,&cl,&dr,&ar,c.get(),0,c.get(),0);
         if(!rc) { c->connected=true; c->upstream_active=true; }
-        if(rc) om::upstream(*c,rc,9,"Moonlight建流失败");
         if(c->callback_error) throw om::Failure(c->callback_error,c->callback_stage,"媒体sink启动失败");
+        if(rc) om::upstream(*c,rc,9,"Moonlight建流失败");
         om::cancelled(*c,9); om::start_inputs(*c);
     });
 }

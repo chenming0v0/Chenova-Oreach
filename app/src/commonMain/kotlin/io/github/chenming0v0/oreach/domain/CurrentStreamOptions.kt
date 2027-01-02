@@ -16,10 +16,12 @@ data class CurrentStreamOptions(
     }
 
     internal fun matches(value: StreamPreference): Boolean = width == value.width && height == value.height &&
-        fps == value.fps && bitrateKbps.toULong() == value.bitrateKbps.toULong()
+        fps == value.fps && bitrateKbps.toULong() == value.bitrateKbps.toULong() &&
+        (value.codec == null || value.codec == codec)
 
     internal fun changed(value: StreamPreference): CurrentStreamOptions? {
-        if (StreamConfigurationPolicy.validate(value) != null || codec != "h264" || bitDepth != 8 || hdr) return null
+        if (StreamConfigurationPolicy.validate(value) != null ||
+            (value.codec != null && value.codec != codec) || bitDepth != 8 || hdr) return null
         return copy(width = value.width, height = value.height, fps = value.fps, bitrateKbps = value.bitrateKbps.toUInt())
     }
 

@@ -67,8 +67,9 @@ void context(Host &h,const Json &q) {
 void validate_options(Host &h,const Json &o) {
   keys(o,{"width","height","fps","bitrate_kbps","codec","bit_depth","hdr","audio","packet_size"});
   int fps=o.at("fps").get<int>();
-  require(supported_mode(h, o.at("width").get<int>(), o.at("height").get<int>(), fps) &&
-    o.at("codec")=="h264" && o.at("bit_depth")==8 && o.at("hdr")==false &&
+  const auto codec=o.at("codec").get<std::string>();
+  require(supported_codec_mode(h, codec, o.at("width").get<int>(), o.at("height").get<int>(), fps) &&
+    codec==h.accepted_stream.codec && o.at("bit_depth")==8 && o.at("hdr")==false &&
     o.at("audio")==h.request.at("options").at("audio") &&
     o.at("bitrate_kbps").get<int>()>=2000 && o.at("bitrate_kbps").get<int>()<=500000,-3,9,"Unsupported stream options");
   require(!h.stream.initial_options.is_null() && o.at("packet_size")==h.stream.initial_options.at("packet_size"),-3,9,"Packet size cannot change");
@@ -290,6 +291,11 @@ Json stream_command(Host &h,const Json &q) {
   if(h.interrupted || !s.session || s.serial!=serial || s.joined || s.normal_end ||
     !actual.value("configured",false) || !actual.value("stream_accepted",false) ||
     actual.at("config_revision")!=revision || revision<=s.from_config_revision)return response(q,s,"pending");
+  // The v2 wire receipt has no codec field. Prove format identity here before emitting it.
+  require(s.options.at("codec")==accepted.codec && actual.value("codec",std::string{})==accepted.codec,-11,9,"Encoder output codec mismatch");
+  const auto expected_mime=accepted.codec=="hevc"?"video/hevc":accepted.codec=="av1"?"video/av01":"video/avc";
+  if(!actual.contains("output_mime")||actual.at("output_mime").is_null())return response(q,s,"pending");
+  require(actual.at("output_mime")==expected_mime,-11,9,"Encoder output MIME mismatch");
   auto fps=positive(actual,"output_frame-rate");
   Json host={{"source","mediacodec_output_format"},{"process_instance",s.process_instance},{"session_serial",serial},
     {"config_revision",revision},{"probe_round",nullptr},{"encoder",actual.at("encoder_name")},{"backend",actual.at("encoder_name")},

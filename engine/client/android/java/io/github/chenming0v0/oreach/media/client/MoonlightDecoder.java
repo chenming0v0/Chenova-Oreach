@@ -41,29 +41,39 @@ final class MoonlightDecoder {
         stop();
     }
 
-    private MoonlightCapabilities.Selection prepare(int width, int height, int fps, String forcedCodec) {
-        if (selection == null) selection = MoonlightCapabilities.select(forcedCodec, width, height, fps);
-        else if (!selection.matches(width, height, fps, forcedCodec))
+    private MoonlightCapabilities.Selection prepare(int width, int height, int fps, String codec, String forcedImplementation) {
+        if (selection == null) selection = MoonlightCapabilities.select(codec, width, height, fps, forcedImplementation);
+        else if (!selection.matches(width, height, fps, codec) ||
+                (!forcedImplementation.isEmpty() && !selection.decoder.getName().equals(forcedImplementation)))
             throw new IllegalStateException("decoder 配置与协议能力查询不一致");
         return selection;
     }
-    int capabilities(int width, int height, int fps, String forcedCodec) {
+    int capabilities(int width, int height, int fps, String codec) {
+        return capabilities(width, height, fps, codec, "");
+    }
+    int capabilities(int width, int height, int fps, String codec, String forcedImplementation) {
         synchronized (lifecycle) {
             if (renderer != null || stopping) return fail("decoder 能力查询状态无效");
-            try { return prepare(width, height, fps, forcedCodec).capabilities; }
+            try { return prepare(width, height, fps, codec, forcedImplementation).capabilities; }
             catch (RuntimeException e) { return fail(e.toString()); }
         }
     }
 
-    int setup(int width, int height, int fps, int colorspace, String forcedCodec) {
+    int setup(int width, int height, int fps, int colorspace, String codec) {
+        return setup(width, height, fps, colorspace, codec, "");
+    }
+    int setup(int width, int height, int fps, int colorspace, String codec, String forcedImplementation) {
         synchronized (lifecycle) {
             if (renderer != null || stopping) return fail("decoder setup 状态无效");
             if (!surface.isValid()) return fail("Surface 已失效");
             try {
-                MoonlightCapabilities.Selection prepared = prepare(width, height, fps, forcedCodec);
+                MoonlightCapabilities.Selection prepared = prepare(width, height, fps, codec, forcedImplementation);
                 String glRenderer = DecoderEnvironment.initialize();
                 PreferenceConfiguration prefs = new PreferenceConfiguration();
                 prefs.width = width; prefs.height = height; prefs.fps = fps;
+                prefs.videoFormat = "av1".equals(prepared.codec) ? PreferenceConfiguration.FormatOption.FORCE_AV1 :
+                        "hevc".equals(prepared.codec) ? PreferenceConfiguration.FormatOption.FORCE_HEVC :
+                        PreferenceConfiguration.FormatOption.FORCE_H264;
                 // 请求值同时交给显示合成器；实际刷新率与呈现节奏仍由设备和上游 Pacer 决定。
                 DecoderPlatform.requestFrameRate(surface, fps);
                 callbacks = new HandlerThread("Oreach-Moonlight-presented");
@@ -78,16 +88,18 @@ final class MoonlightDecoder {
                                 glRenderer, surface, events, new Handler(callbacks.getLooper()), colorspace);
                     } finally { preferred.clear(); preferred.addAll(saved); }
                 }
-                MediaCodecInfo selected = MoonlightAccess.avc(renderer);
+                MediaCodecInfo selected = MoonlightAccess.decoder(renderer, prepared.codec);
                 if (selected == null || !selected.getName().equals(prepared.decoder.getName()) ||
-                        (renderer.getCapabilities() & MoonBridge.CAPABILITY_REFERENCE_FRAME_INVALIDATION_AVC) != prepared.capabilities)
+                        (renderer.getCapabilities() & prepared.capabilityMask) != prepared.capabilities)
                     return fail("Moonlight decoder 与协议声明的 RFI 能力不一致");
                 decoderName = selected.getName();
                 renderer.setRenderTarget(DecoderPlatform.holder(VideoFrameFeed.decoderSurface(surface), width, height));
-                int result = renderer.setup(MoonBridge.VIDEO_FORMAT_H264, width, height, fps);
+                int format = "av1".equals(prepared.codec) ? MoonBridge.VIDEO_FORMAT_AV1_MAIN8 :
+                        "hevc".equals(prepared.codec) ? MoonBridge.VIDEO_FORMAT_H265 : MoonBridge.VIDEO_FORMAT_H264;
+                int result = renderer.setup(format, width, height, fps);
                 if (result != 0) return fail("Moonlight setup=" + result + " decoder=" + decoderName);
                 MediaCodecInfo actual = MoonlightAccess.codec(renderer).getCodecInfo();
-                if (!MoonlightCapabilities.supports(actual, width, height, fps))
+                if (!MoonlightCapabilities.supports(actual, prepared.codec, width, height, fps))
                     return fail("实际配置的 decoder 不支持请求的尺寸/fps");
                 decoderName = actual.getName();
                 if (stopping) { renderer.prepareForStop(); return fail("decoder setup 已取消"); }
@@ -112,7 +124,7 @@ final class MoonlightDecoder {
     }
 
     /** JNI 字节只在当前调用复制；上游每帧需要一个 PICDATA，多 slice 必须合并提交。 */
-    int submit(ByteBuffer borrowed, long frame, long pts) {
+    int submit(ByteBuffer borrowed, long frame, long pts, boolean keyFrame) {
         if (stopping) return 0;
         synchronized (lifecycle) {
             if (stopping) return 0;
@@ -121,8 +133,9 @@ final class MoonlightDecoder {
                 if (!surfaceReported) { surfaceReported = true; events.surfaceLost(); }
                 return 0;
             }
+            if (selection == null) return fail("decoder 尚未选择 codec");
             AnnexBUnits units;
-            try { units = AnnexBUnits.copy(borrowed); }
+            try { units = AnnexBUnits.copy(borrowed, selection.codec, keyFrame); }
             catch (IllegalArgumentException e) { events.needIdr(); return 1; }
             try {
                 int frameType = units.idr ? MoonBridge.FRAME_TYPE_IDR : MoonBridge.FRAME_TYPE_PFRAME;

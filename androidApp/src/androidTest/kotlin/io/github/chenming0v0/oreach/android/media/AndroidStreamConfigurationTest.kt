@@ -16,14 +16,19 @@ import org.junit.Test
 
 class AndroidStreamConfigurationTest {
     private fun auth(generation: ULong = 1u) = MediaAuthorization("route", "profile", "session", "peer", "key", MediaRole.Client, generation, Long.MAX_VALUE)
-    private fun local(fps: List<Int>) = JSONArray().apply {
-        StreamConfigurationPolicy.framesPerSecond.forEach { put(JSONObject().put("width", 1280).put("height", 720)
-            .put("fps", it).put("implementation", "test-decoder").put("supported", it in fps).put("reason", "设备不支持该模式")) }
+    private fun localRow(codec: String, width: Int, height: Int, fps: Int, supported: Boolean) = JSONObject()
+        .put("codec", codec).put("width", width).put("height", height).put("fps", fps)
+        .put("implementation", "test-decoder").put("hardware", codec != "h264")
+        .put("bit_depth", 8).put("hdr", false).put("supported", supported)
+        .put("reason", if (supported) JSONObject.NULL else "设备不支持该模式")
+    private fun local(fps: List<Int>, codec: String = "h264") = JSONArray().apply {
+        StreamConfigurationPolicy.framesPerSecond.forEach { put(localRow(codec, 1280, 720, it, it in fps)) }
     }
-    private fun offer(vararg modes: Triple<Int, Int, Int>) = JSONObject().put("session_id", "session").put("generation", "1")
-        .put("codecs", JSONArray().apply { modes.forEach { (w, h, f) -> put(JSONObject().put("codec", "h264")
+    private fun offer(vararg modes: Triple<Int, Int, Int>) = offerCodec("h264", *modes)
+    private fun offerCodec(codec: String, vararg modes: Triple<Int, Int, Int>) = JSONObject().put("session_id", "session").put("generation", "1")
+        .put("codecs", JSONArray().apply { modes.forEach { (w, h, f) -> put(JSONObject().put("codec", codec)
             .put("max_width", w).put("max_height", h).put("max_fps", f).put("bit_depths", JSONArray().put(8))
-            .put("hdr", false).put("implementation", "test-host")) } })
+            .put("hdr", false).put("hardware", codec != "h264").put("implementation", "test-host")) } })
 
     @Test fun defaultOptionsKeepV1FieldsAndUnits() {
         val value = JSONObject(streamOptions(StreamPreference(), false))
@@ -34,7 +39,7 @@ class AndroidStreamConfigurationTest {
         assertFalse(value.getBoolean("hdr")); assertEquals("muted", value.getString("audio")); assertEquals(1024, value.getInt("packet_size"))
     }
     @Test fun lowerBudgetDuringStartupIsUsedForThisConnection() = runBlocking {
-        val platform = AndroidStreamConfiguration({ _, _ -> local(listOf(30)).toString() }, { 10 })
+        val platform = AndroidStreamConfiguration({ codec, width, height, fps -> JSONArray().put(localRow(codec, width, height, fps, fps == 30)).toString() }, { 10 })
         val owner = platform.owner
         assertTrue(owner.saveNextStart(StreamPreference(bitrateKbps = 14000, qualityPreset = "超清")) is StreamChangeResult.SavedForNextStart)
         val attempt = owner.begin(auth())
@@ -49,8 +54,7 @@ class AndroidStreamConfigurationTest {
         assertEquals(before, owner.streamConfiguration.value); assertNull(before.confirmed)
     }
     @Test fun reported1080pDisplayReachesAndroidStartOptions() = runBlocking {
-        val platform = AndroidStreamConfiguration({ width, height -> JSONArray().put(JSONObject()
-            .put("width", width).put("height", height).put("fps", 30).put("supported", true)).toString() })
+        val platform = AndroidStreamConfiguration({ codec, width, height, fps -> JSONArray().put(localRow(codec, width, height, fps, fps == 30)).toString() })
         val attempt = platform.owner.begin(auth())
         val host = offer(Triple(1280, 720, 60), Triple(1920, 1080, 60))
             .put("display", JSONObject().put("width", 1920).put("height", 1080))
@@ -69,18 +73,62 @@ class AndroidStreamConfigurationTest {
         assertFalse(capability.supports(StreamMode(1280, 720, 120)))
         assertTrue(capability.supports(StreamMode(1280, 720, 60)))
     }
+    @Test fun automaticCodecUsesHighestExactSdrIntersectionAndKeepsSelectedCodecInOptions() = runBlocking {
+        val platform = AndroidStreamConfiguration({ codec, width, height, fps ->
+            JSONArray().put(localRow(codec, width, height, fps, true).put("implementation", "decoder-$codec")).toString()
+        })
+        platform.owner.saveNextStart(StreamPreference(fps = 60))
+        val attempt = platform.owner.begin(auth())
+        val resolved = platform.validate(attempt, offerCodec("h264", Triple(1280, 720, 60))
+            .apply { getJSONArray("codecs").put(JSONObject().put("codec", "hevc").put("max_width", 1280)
+                .put("max_height", 720).put("max_fps", 60).put("bit_depths", JSONArray().put(8))
+                .put("hdr", false).put("hardware", true).put("implementation", "host-hevc"))
+                .put(JSONObject().put("codec", "av1").put("max_width", 1280).put("max_height", 720)
+                    .put("max_fps", 60).put("bit_depths", JSONArray().put(8)).put("hdr", false)
+                    .put("hardware", true).put("implementation", "host-av1")) })
+        assertEquals("av1", resolved.codec)
+        assertEquals("av1", JSONObject(streamOptions(resolved, false)).getString("codec"))
+    }
+
+    @Test fun higherCodecRequiresExactAdvertisedTupleAndHardwareSdr8() {
+        val platform = AndroidStreamConfiguration()
+        val attempt = platform.owner.begin(auth())
+        val capability = platform.capability(attempt, offerCodec("av1", Triple(1280, 720, 60)), local(listOf(60), "av1"), 10)
+        assertTrue(capability.supports(StreamMode(1280, 720, 60), "av1"))
+        assertFalse(capability.supports(StreamMode(1280, 720, 30), "av1"))
+        val softwareHost = offerCodec("av1", Triple(1280, 720, 60)).apply {
+            getJSONArray("codecs").getJSONObject(0).put("hardware", false)
+        }
+        assertFalse(platform.capability(attempt, softwareHost, local(listOf(60), "av1"), 10)
+            .supports(StreamMode(1280, 720, 60), "av1"))
+    }
+
+    @Test fun higherCodecModesAreIndependentOfLowerFpsDeclarations() {
+        val platform = AndroidStreamConfiguration()
+        val attempt = platform.owner.begin(auth())
+        val rows = JSONArray().put(JSONObject().put("codec", "hevc").put("width", 1280).put("height", 720)
+            .put("fps", 30).put("implementation", "decoder-hevc").put("hardware", true)
+            .put("device_declared", false).put("supported", false).put("reason", "30 unavailable"))
+            .put(JSONObject().put("codec", "hevc").put("width", 1280).put("height", 720)
+                .put("fps", 60).put("implementation", "decoder-hevc").put("hardware", true)
+                .put("device_declared", true).put("supported", true).put("reason", JSONObject.NULL))
+        val capability = platform.capability(attempt, offerCodec("hevc", Triple(1280, 720, 60)), rows, 10)
+        assertTrue(capability.supports(StreamMode(1280, 720, 60), "hevc"))
+        assertFalse(capability.supports(StreamMode(1280, 720, 30), "hevc"))
+    }
+
     @Test fun highModeRequiresExactLocalEvidence() = runBlocking {
-        val platform = AndroidStreamConfiguration({ _, _ -> local(listOf(30, 60)).toString() }, { 10 })
+        val platform = AndroidStreamConfiguration({ codec, width, height, fps -> JSONArray().put(localRow(codec, width, height, fps, fps in listOf(30, 60))).toString() }, { 10 })
         platform.owner.saveNextStart(StreamPreference(fps = 120))
         val attempt = platform.owner.begin(auth())
         assertNotNull(runCatching { platform.validate(attempt, offer(Triple(1280, 720, 144))) }.exceptionOrNull())
         val capability = platform.owner.streamConfiguration.value.capability
         assertFalse(capability.supports(StreamMode(1280, 720, 120)))
-        assertTrue(capability.modes.filter { it.role == MediaRole.Host }.all { it.level == StreamModeEvidenceLevel.LegacyOfferEnvelope })
+        assertTrue(capability.modes.filter { it.role == MediaRole.Host && it.codec == "h264" }.all { it.level == StreamModeEvidenceLevel.LegacyOfferEnvelope })
         assertTrue(capability.modes.filter { it.role == MediaRole.Client }.all { it.level == StreamModeEvidenceLevel.DeviceDeclared })
     }
     @Test fun staleOfferAndCallbackCannotAffectNewAttempt() = runBlocking {
-        val platform = AndroidStreamConfiguration({ _, _ -> local(listOf(30)).toString() })
+        val platform = AndroidStreamConfiguration({ codec, width, height, fps -> JSONArray().put(localRow(codec, width, height, fps, fps == 30)).toString() })
         val first = platform.owner.begin(auth())
         platform.owner.failed(first.key, "失败"); platform.owner.closed(first.key)
         val next = platform.owner.begin(auth(2u))

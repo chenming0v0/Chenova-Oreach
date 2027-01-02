@@ -31,6 +31,8 @@ public:
     virtual bool notifyWindowChanged(PWINDOW_STATE_CHANGE_INFO info) override;
 
     virtual IFFmpegRenderer* getBackendRenderer();
+    // Oreach: inspect the selected device for an exact hardware decoder configuration probe.
+    const AVCodecContext* decoderContext() const { return m_VideoDecoderCtx; }
 
 private:
     enum class TestMode {

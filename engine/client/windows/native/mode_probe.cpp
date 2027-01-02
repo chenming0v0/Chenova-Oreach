@@ -57,8 +57,9 @@ bool probe_audio() {
 }
 }
 
-DecoderProbe probe_decoder_modes(int width, int height) {
+DecoderProbe probe_decoder_modes(int width, int height, DecoderCodec codec) {
     DecoderProbe result;
+    result.codec = codec;
     for (size_t i = 0; i < result.modes.size(); ++i) result.modes[i].mode = {width, height, decoder_probe_modes[i].fps};
     // 上游 SDL renderer 会 Pump/Flush 窗口事件，不能借用其它线程已有的 SDL 子系统。
     if (SDL_WasInit(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO)) {
@@ -84,11 +85,13 @@ DecoderProbe probe_decoder_modes(int width, int height) {
             return result;
         }
         for (size_t i = 0; i < decoder_probe_modes.size(); ++i) {
-            result.modes[i] = configure_decoder_mode(window.get(), result.modes[i].mode);
+            result.modes[i] = configure_decoder_mode(window.get(), result.modes[i].mode, codec);
+            // A missing codec/device should not repeat expensive initialization at every FPS.
+            if (codec != DecoderCodec::H264 && !result.modes[i].configured() && i == 0) break;
         }
         result.reason = result.modes.front().configured() ? "" : result.modes.front().reason;
     }
-    result.audio = probe_audio();
+    result.audio = codec == DecoderCodec::H264 && probe_audio();
     return result;
 }
 
@@ -123,6 +126,13 @@ std::wstring decoder_probe_environment() {
     return found ? identity.str() : std::wstring{};
 }
 
+bool DecoderProbe::available() const {
+    if (codec == DecoderCodec::H264) return max_fps() != 0;
+    if (!reason.empty()) return false;
+    for (const auto& row : modes) if (row.configured() && row.hardware) return true;
+    return false;
+}
+
 int DecoderProbe::max_fps() const {
     if (!reason.empty()) return 0;
     int accepted = 0;
@@ -148,17 +158,21 @@ bool DecoderProbe::hardware() const {
 
 std::string decoder_probe_diagnostic(const DecoderProbe& probe, uint64_t probe_id) {
     std::ostringstream out;
-    out << "{\"version\":2,\"probe_id\":" << probe_id << ",\"process_id\":" << GetCurrentProcessId()
-        << ",\"observed_monotonic_us\":" << clock_us() << ",\"implementation\":" << quote(decoder_probe_implementation)
-        << ",\"selection\":\"auto\",\"renderer_selection\":\"auto\",\"sample_width\":1280,\"sample_height\":720,\"sample_fps\":60"
-        << ",\"sample_source\":\"moonlight-qt-a85f933ed0bcdefd47e70719a3b8d2f98b840897:k_H264TestFrame\""
+    out << "{\"version\":" << (probe.codec == DecoderCodec::H264 ? 2 : 3) << ",\"probe_id\":" << probe_id << ",\"process_id\":" << GetCurrentProcessId()
+        << ",\"observed_monotonic_us\":" << clock_us() << ",\"implementation\":" << quote(probe.codec == DecoderCodec::H264 ? decoder_probe_implementation : decoder_hardware_probe_implementation)
+        << ",\"selection\":" << quote(probe.codec == DecoderCodec::H264 ? "auto" : "force_hardware")
+        << ",\"renderer_selection\":\"auto\",\"sample_width\":1280,\"sample_height\":720,\"sample_fps\":60"
+        << ",\"codec\":" << quote(decoder_codec_name(probe.codec))
+        << ",\"sample_source\":" << quote(std::string("moonlight-qt-a85f933ed0bcdefd47e70719a3b8d2f98b840897:") +
+            (probe.codec == DecoderCodec::Av1 ? "k_AV1Main8TestFrame" :
+            (probe.codec == DecoderCodec::Hevc ? "k_HEVCMainTestFrame" : "k_H264TestFrame")))
         << ",\"fps_consumer\":\"Pacer::initialize\",\"throughput_measured\":false"
         << ",\"available\":" << (probe.available() ? "true" : "false")
         << ",\"published_max_fps\":" << probe.max_fps() << ",\"reason\":" << quote(probe.reason) << ",\"modes\":[";
     for (size_t i = 0; i < probe.modes.size(); ++i) {
         const auto& row = probe.modes[i];
         if (i) out << ',';
-        out << "{\"codec\":\"h264\",\"bit_depth\":8,\"hdr\":false,\"width\":" << row.mode.width
+        out << "{\"codec\":" << quote(decoder_codec_name(probe.codec)) << ",\"bit_depth\":8,\"hdr\":false,\"width\":" << row.mode.width
             << ",\"height\":" << row.mode.height << ",\"fps\":" << row.mode.fps
             << ",\"initialize_accepted\":" << (row.initialized ? "true" : "false")
             << ",\"pull_ready\":" << (row.pull_ready ? "true" : "false")

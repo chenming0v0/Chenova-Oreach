@@ -319,18 +319,16 @@ impl MediaManager {
                     };
                     let mut caps = b.capabilities();
                     let mut sizes = std::collections::BTreeSet::from([(1280, 720)]);
-                    for c in offer
-                        .codecs
-                        .iter()
-                        .filter(|c| c.codec == VideoCodec::H264)
-                        .take(65)
-                    {
+                    for c in &offer.codecs {
                         let size = (c.max_width, c.max_height);
-                        if !(1..=8192).contains(&size.0)
-                            || !(1..=8192).contains(&size.1)
-                            || !sizes.insert(size)
-                        {
+                        if !(1..=8192).contains(&size.0) || !(1..=8192).contains(&size.1) {
                             continue;
+                        }
+                        if !sizes.contains(&size) {
+                            if sizes.len() >= 65 {
+                                continue;
+                            }
+                            sizes.insert(size);
                         }
                         let actual = b.capabilities_for_size(size.0, size.1);
                         if actual.available {

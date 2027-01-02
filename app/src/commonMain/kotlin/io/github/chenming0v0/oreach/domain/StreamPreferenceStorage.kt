@@ -22,6 +22,7 @@ internal class StreamPreferenceStorage(private val secrets: SecretStore) {
                 width = record.requiredText("width").toInt(), height = record.requiredText("height").toInt(),
                 fps = record.requiredText("fps").toInt(), bitrateKbps = record.requiredText("bitrate_kbps").toInt(),
                 qualityPreset = record.text("quality_preset"),
+                codec = record.text("codec"),
             )
             preference.takeIf { StreamConfigurationPolicy.validate(it) == null }
         } catch (_: IllegalArgumentException) {
@@ -36,6 +37,7 @@ internal class StreamPreferenceStorage(private val secrets: SecretStore) {
         put("fps", value.fps)
         put("bitrate_kbps", value.bitrateKbps)
         put("quality_preset", value.qualityPreset)
+        put("codec", value.codec)
     }
 
     fun save(default: StreamPreference, devices: Map<String, StreamPreference>) {

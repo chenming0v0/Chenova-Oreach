@@ -1,6 +1,6 @@
 # Android MediaCodec/Surface/AudioTrack 云端交接
 
-本目录提供实际生产 sink 的 JNI instrumentation、云端原生构建与样本生成入口。本机只执行Python源码/文件夹具/归档/hash静态校验，不得执行构建、FFmpeg、adb或媒体测试。
+本目录提供实际生产 sink 的 JNI instrumentation、云端原生构建与样本生成入口。本机只做源码阅读与静态检查，不得执行构建、FFmpeg、adb或媒体测试。
 
 ## 装配前置
 
@@ -14,7 +14,7 @@
 
 Provider在主线程初始化真实application Context和Activity适配；renderer选用上游低延迟模式，
 SurfaceHolder只借用现有Surface，不拥有窗口或Surface生命周期。音频与输入能力沿用原有实现。
-源文件来源、逐文件hash、事件统计精确定义见`engine/client/android/SOURCES.md`。
+源文件来源与事件统计精确定义见`engine/client/android/SOURCES.md`。
 
 ## Rust 消费示例
 
@@ -39,7 +39,7 @@ let factory = Arc::new(AndroidSinkFactory {
 // Emulator 诊断可明确指定 forced_codec="c2.android.avc.decoder"。
 ```
 
-`NativeSinkFactory::create(surface, context, options, events)` 消费现有51接口，自动根据 `options.audio == Muted` 设置静音；video/audio 表只交51。回调 context/版本/大小按45固定合同校验。只公布 H.264 SDR8，HEVC/AV1/HDR 返回 unsupported。
+`NativeSinkFactory::create(surface, context, options, events)` 消费现有51接口，自动根据 `options.audio == Muted` 设置静音；video/audio 表只交51。回调 context/版本/大小按45固定合同校验。解码能力按本机实际 decoder 与精确尺寸/帧率探测；H.264 保留兼容模式，HEVC Main/AV1 Main8 仅报告可用硬件模式并要求实际选中的 codec 与 `ClientStart` 一致。全部限定 SDR 8-bit；无法解码所选格式时返回错误，不得在已开始的会话内静默换码。跨端自动选择由 host/client 能力交集决定，优先 AV1→HEVC→H.264，旧端或无高级格式交集使用 H.264。
 
 `close()` 先要求 client_stop 和两张表的 cleanup 完成，再 destroy owner，最后 release pin。busy/cleanup 失败须重试，不发布 Closed。JNI DirectByteBuffer 不跨调用保存；视频进入 MediaCodec 前由 Java 自有缓冲复制，音频 native Opus 解码后同步复制为有界 PCM 队列。registry 自己回收 Surface GlobalRef/ANativeWindow；sink 只释放自身 bridge GlobalRef。
 
@@ -114,31 +114,27 @@ bash tests/media/android-client/cloud_instrumentation.sh
 
 完成上面的 coordinator、registry、51协议/53路由及媒体页装配后，用同一个 `AndroidMediaView` 运行正式连接：Windows 云端交互桌面 Sunshine → Android client；另跑06 Android host → 本 client。初始720p30/H.264 SDR/stereo，30秒，至少60个不同已呈现帧。
 
+### 双向格式手工验收矩阵（尚未执行）
+
+按方向分别验证 Windows host→Android client、Android host→Windows client、Windows host→Windows client、Android host→Android client。每个方向先运行双方均支持的 H.264 SDR 8-bit 基线，再分别准备双方共同支持 HEVC、共同支持 AV1、以及没有高级格式交集（包括旧 H.264-only peer）的环境。自动选择应按 AV1→HEVC→H.264 取双方已探测的交集；无高级格式交集必须保持 H.264 回退。还要选取未探测的尺寸/帧率，确认它未被广告且不能启动。
+
+每轮留存 host 与 client 的能力快照、最终 start/options、连接/编码/解码诊断和首帧记录；交叉核对 wire codec、两端实际 codec、SDR 8-bit（`bit_depth=8`、`hdr=false`）、协商宽高与 fps 完全一致。检查实际 host encoder 与 client decoder 名称，不能以请求值、GPU 名称、硬件能力标志或探测通过代替真实 session 记录。任一格式不匹配应在启动前拒绝或按可恢复失败重新协商一次 H.264；已建立会话内不得静默切换格式。
+
+Android host 的编码探测目前只验证 configure/start 后至多四帧及首个随机访问输出，不证明该模式能持续达到公布 fps；持续帧率、真实硬件/驱动、四种平台方向和云端双机链路均须由实际设备验收，当前文档不代表这些证据已取得。
+
 Windows fixture 必须是 OS 合成的动态窗口，包含随机 nonce、帧号、按钮计数和文本框。以 mapper 发送点击与 UTF-8 文本后，保存 host OS 观察到的值，并用返回视频 PixelCopy 再次识别该值。记录真实 decoder_name、frame callbacks、音频播放、input_expected/input_observed；不要将上述合成编码样本测试算为 Sunshine 采集闭环。
 
 本任务没有权修改最终 registry/应用入口/配对/路由，因此该端到端步骤的启动依赖最终媒体页装配及云端 Windows 交互桌面资源；当前没有已执行的 Sunshine/双 AVD/arm64 运行证据。
 
 ## 本机允许的静态入口
 
-```bash
-python -B tests/media/android-client/check_sources.py --dependency-path <python-wheel-directory>
-python -B tests/media/android-client/check_moonlight.py --dependency-path <python-wheel-directory> \
-  --archive <moonlight-android-b48494cb96bff23d8886c4775cc4f39a1075495d.tar.gz> \
-  --output <scratch>/225-moonlight-static.json
-```
-
-依赖为已有Python预编译wheels：tree-sitter、tree-sitter-java/kotlin/cpp/rust。
-`check_sources.py`检查语法、非vendor源文件LF/BOM/空白、17个JNI描述符和3个冻结ABI入口。
-`check_moonlight.py`校验vendor hash及可选归档逐字节一致、生产工厂接线、依赖/资源/Provider源集、
-反射字段/R8规则、真实呈现及needIdr路径；9组Annex-B文件夹具经Python直接解释生产分包源码的语法树，
-只进行字节切片计算，不启动JVM、Android或媒体。上游原有行尾空白按字节保留。
+仅做不运行被测程序的源码审阅、语法与静态检查。不要运行本节以前版本中涉及归档、字节一致性或哈希比对的脚本。
 
 ## 任务225云端验收要求
 
 主代理集成本分支提交后由`media-control`执行：
 
-1. 在云端运行两个静态入口；无需修改协议层或冻结ABI。云端如无原归档可先只核验manifest文件hash，
-   源码归档交付阶段仍须核对原归档SHA256。
+1. 在云端按获批流程检查静态源码与构建产物；无需修改协议层或冻结ABI。
 2. 编译x86_64 debug/androidTest与arm64 release（含R8），确认merged manifest包含
    `DecoderInitializationProvider`且debug的两个CloudMedia Activity仍在。发布源码资产与SBOM收录JCodec及上游许可证。
 3. 既有`AndroidMediaSinkTest`保持原验收阈值：真实呈现≥60帧、PixelCopy图像变化、音频播放、坏AU触发needIdr、

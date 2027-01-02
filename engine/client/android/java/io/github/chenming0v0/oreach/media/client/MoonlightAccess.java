@@ -17,6 +17,8 @@ final class MoonlightAccess {
     private static final Field THREAD = field(MediaCodecDecoderRenderer.class, "rendererThread");
     private static final Field RECOVERY_MONITOR = field(MediaCodecDecoderRenderer.class, "codecRecoveryMonitor");
     private static final Field AVC = field(MediaCodecDecoderRenderer.class, "avcDecoder");
+    private static final Field HEVC = field(MediaCodecDecoderRenderer.class, "hevcDecoder");
+    private static final Field AV1 = field(MediaCodecDecoderRenderer.class, "av1Decoder");
     private static final Field PREFERRED = field(MediaCodecHelper.class, "preferredDecoders");
     private MoonlightAccess() {}
     private static Field field(Class<?> type, String name) {
@@ -37,6 +39,9 @@ final class MoonlightAccess {
     static Thread thread(MediaCodecDecoderRenderer renderer) { return (Thread) read(THREAD, renderer); }
     static Object recoveryMonitor(MediaCodecDecoderRenderer renderer) { return read(RECOVERY_MONITOR, renderer); }
     static MediaCodecInfo avc(MediaCodecDecoderRenderer renderer) { return (MediaCodecInfo) read(AVC, renderer); }
+    static MediaCodecInfo decoder(MediaCodecDecoderRenderer renderer, String codec) {
+        return (MediaCodecInfo) read("hevc".equals(codec) ? HEVC : "av1".equals(codec) ? AV1 : AVC, renderer);
+    }
     @SuppressWarnings("unchecked")
     static List<String> preferred() { return (List<String>) read(PREFERRED, null); }
 }

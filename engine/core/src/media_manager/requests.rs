@@ -130,14 +130,7 @@ impl MediaManager {
                 if a.route.is_none() || !a.route_kinds.contains(&auth.kind) {
                     return Err(unsupported());
                 }
-                if !caps.codecs.iter().any(|c| {
-                    c.codec == r.options.codec
-                        && c.bit_depths.contains(&r.options.bit_depth)
-                        && (!r.options.hdr || c.hdr)
-                        && r.options.width <= c.max_width
-                        && r.options.height <= c.max_height
-                        && r.options.fps <= c.max_fps
-                }) {
+                if !caps.codecs.iter().any(|c| c.supports_options(&r.options)) {
                     return Err(failure(
                         MediaErrorCode::DecoderUnavailable,
                         MediaStage::Decode,

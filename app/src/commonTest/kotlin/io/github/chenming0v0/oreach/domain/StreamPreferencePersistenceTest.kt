@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 
 class StreamPreferencePersistenceTest {
     @Test fun coldStartUsesSavedFrameRateAndCustomBitrateForFirstConnection() = runTest {
@@ -23,6 +24,22 @@ class StreamPreferencePersistenceTest {
         val expected = custom.copy(revision = 2)
         assertEquals(StreamPreference(), restarted.streamConfiguration.value.nextPreference)
         assertEquals(expected, restarted.begin(MEDIA_AUTH).preference)
+    }
+
+    @Test fun codecPreferencePersistsAndLegacyRecordsDefaultToAutomatic() = runTest {
+        val secrets = UiTestSecrets()
+        val owner = StreamConfigurationOwner(secrets)
+        val pref = StreamPreference(codec = "hevc")
+        assertIs<StreamChangeResult.SavedForNextStart>(owner.saveNextStart(pref))
+        val reopened = StreamConfigurationOwner(secrets)
+        reopened.restorePreferences()
+        assertEquals("hevc", reopened.streamConfiguration.value.nextPreference.codec)
+
+        val legacy = UiTestSecrets()
+        legacy.write("stream-preference-v1", """{"revision":0,"width":1280,"height":720,"fps":30,"bitrate_kbps":8000,"quality_preset":"高清"}""")
+        val oldOwner = StreamConfigurationOwner(legacy)
+        oldOwner.restorePreferences()
+        assertNull(oldOwner.streamConfiguration.value.nextPreference.codec)
     }
 
     @Test fun deviceSettingsSurviveRestartAndRespectSourceAndActiveSession() = runTest {

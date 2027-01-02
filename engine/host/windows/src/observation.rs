@@ -45,6 +45,14 @@ impl Observation {
         }
         Ok(self.modes.ready().filter(|_| self.integration))
     }
+    pub fn ready_encoders(&self) -> MediaResult<Vec<SelectedEncoder>> {
+        self.ready_encoder()?;
+        Ok(if self.integration {
+            self.modes.ready_all()
+        } else {
+            Vec::new()
+        })
+    }
 }
 #[derive(Default)]
 pub(crate) struct Scanner {

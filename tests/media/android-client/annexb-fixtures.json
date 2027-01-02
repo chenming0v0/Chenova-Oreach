@@ -1,62 +1,77 @@
 [
   {
-    "name": "混合起始码及多slice IDR",
+    "name": "H264 混合起始码及多slice IDR",
+    "codec": "h264",
     "au": "0000000167640003000100000168ee00000109f000000106058000000165880003010000014599",
-    "parameters": [
-      [
-        1,
-        "00000001676400030001"
-      ],
-      [
-        2,
-        "00000168ee"
-      ]
-    ],
+    "parameters": [[1, "00000001676400030001"], [2, "00000168ee"]],
     "picture": "00000109f000000106058000000165880003010000014599",
     "idr": true
   },
   {
-    "name": "P帧多slice",
+    "name": "H264 P帧多slice",
+    "codec": "h264",
     "au": "00000141998800000001417766",
     "parameters": [],
     "picture": "00000141998800000001417766",
     "idr": false
   },
   {
-    "name": "前导零及尾零",
+    "name": "H264 前导零及尾零",
+    "codec": "h264",
     "au": "00000000016588990000",
     "parameters": [],
     "picture": "000000016588990000",
     "idr": true
   },
+  {"name": "H264 无起始码", "codec": "h264", "au": "03040506", "reject": true},
+  {"name": "H264 缺少NAL头", "codec": "h264", "au": "00000001", "reject": true},
+  {"name": "H264 禁止位", "codec": "h264", "au": "000001e588", "reject": true},
+  {"name": "H264 只有参数集", "codec": "h264", "au": "000001676400000168ee", "reject": true},
+  {"name": "H264 只有AUD/SEI", "codec": "h264", "au": "00000109f0000001060580", "reject": true},
+  {"name": "H264 非零前缀", "codec": "h264", "au": "550000016588", "reject": true},
   {
-    "name": "无起始码",
-    "au": "03040506",
-    "reject": true
+    "name": "HEVC VPS SPS PPS 与 IDR IRAP 分离",
+    "codec": "hevc",
+    "au": "000000014001aa0000014201bb000000014401cc000001260180",
+    "keyframe": true,
+    "parameters": [[3, "000000014001aa"], [1, "0000014201bb"], [2, "000000014401cc"]],
+    "picture": "000001260180",
+    "idr": true
   },
   {
-    "name": "缺少NAL头",
-    "au": "00000001",
-    "reject": true
+    "name": "HEVC P帧保持在picture中",
+    "codec": "hevc",
+    "au": "0000010201aabb",
+    "parameters": [],
+    "picture": "0000010201aabb",
+    "idr": false
   },
   {
-    "name": "禁止位",
-    "au": "000001e588",
+    "name": "HEVC 普通P帧标记为keyframe应拒绝",
+    "codec": "hevc",
+    "au": "0000010201aabb",
+    "keyframe": true,
     "reject": true
   },
+  {"name": "HEVC temporal_id_plus1为零", "codec": "hevc", "au": "0000012600", "reject": true},
+  {"name": "HEVC 只有参数集", "codec": "hevc", "au": "0000014001aa0000014201bb0000014401cc", "reject": true},
   {
-    "name": "只有参数集",
-    "au": "000001676400000168ee",
-    "reject": true
+    "name": "AV1 OBU原样透传并保留keyframe",
+    "codec": "av1",
+    "au": "0a01003203aabbcc",
+    "keyframe": true,
+    "parameters": [],
+    "picture": "0a01003203aabbcc",
+    "idr": true
   },
   {
-    "name": "只有AUD/SEI",
-    "au": "00000109f0000001060580",
-    "reject": true
+    "name": "AV1 OBU原样透传非keyframe",
+    "codec": "av1",
+    "au": "3203aabbcc",
+    "keyframe": false,
+    "parameters": [],
+    "picture": "3203aabbcc",
+    "idr": false
   },
-  {
-    "name": "非零前缀",
-    "au": "550000016588",
-    "reject": true
-  }
+  {"name": "AV1 空access unit拒绝", "codec": "av1", "au": "", "reject": true}
 ]
