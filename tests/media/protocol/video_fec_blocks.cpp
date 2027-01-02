@@ -8,6 +8,49 @@
 int main() {
     using Blocks = oreach::VideoFecBlocks;
 
+    // Pacing charges the actual post-replacement codec bytes. Headers and the
+    // final shard's padding belong only to the datagram cost in the numerator.
+    // Exercise both sides of the short-frame-header packet boundary, base FEC,
+    // minimum parity, encryption prefixes, and a multi-block frame.
+    constexpr std::size_t payload_capacity = 1000;
+    constexpr std::size_t raw_header = 32;
+    constexpr std::size_t short_header = 8;
+    constexpr std::size_t blocksize = payload_capacity + raw_header;
+    constexpr std::int64_t video_bps = 10'000'000;
+    for (const std::size_t encoded : {std::size_t{1}, payload_capacity - short_header,
+                                     payload_capacity - short_header + 1,
+                                     2 * payload_capacity - short_header - 1,
+                                     240 * payload_capacity - short_header - 1}) {
+        const auto data = (encoded + short_header + payload_capacity - 1) / payload_capacity;
+        const auto with_headers = encoded + short_header + data * raw_header;
+        for (const unsigned base_percent : {0u, 20u}) {
+            for (const unsigned minimum : {0u, 2u}) {
+                const auto layout = Blocks::frame_blocks(with_headers, blocksize, base_percent, minimum);
+                assert(layout.valid());
+                unsigned parity = 0;
+                for (unsigned i = 0; i < layout.count; ++i)
+                    parity += base_percent == 0 ? 0u : (std::max)(minimum,
+                        (layout.data_packets[i] * base_percent + 99u) / 100u);
+                for (const std::size_t prefix : {std::size_t{0}, std::size_t{32}}) {
+                    const auto wire_bytes = (data + parity) * (blocksize + prefix);
+                    const auto expected = static_cast<std::int64_t>(video_bps * wire_bytes / encoded);
+                    assert(Blocks::pacing_rate_bps(video_bps, encoded, wire_bytes) == expected);
+                    assert(Blocks::pacing_rate_bps(video_bps, encoded, wire_bytes, 500'000) == expected + 500'000);
+                    // Rounded source capacity would underpace every non-full
+                    // last packet, especially one-byte encoded frames.
+                    assert(expected > static_cast<std::int64_t>(video_bps * wire_bytes / (data * payload_capacity)));
+                }
+            }
+        }
+    }
+    assert(Blocks::pacing_rate_bps(0, 0, 0) == 1);
+    assert(Blocks::pacing_rate_bps(video_bps, 0, 1000) == video_bps * 1000);
+    assert(Blocks::pacing_rate_bps(video_bps, 1, 1000, -1) == video_bps * 1000);
+    assert(Blocks::pacing_rate_bps((std::numeric_limits<std::int64_t>::max)(), 1,
+                                 (std::numeric_limits<std::size_t>::max)()) == Blocks::max_pacing_rate_bps);
+    assert(Blocks::pacing_rate_bps(video_bps, 1000, 1000,
+                                 (std::numeric_limits<std::int64_t>::max)()) == Blocks::max_pacing_rate_bps);
+
     // At 10.50% packet loss, meet the ordinary/key-frame block failure targets.
     assert(Blocks::required_parity(20, 1050, false) == 9);
     assert(Blocks::required_parity(20, 1050, true) == 11);

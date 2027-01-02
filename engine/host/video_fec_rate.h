@@ -25,6 +25,7 @@ public:
         unsigned unrecovered_basis_points = 0;
         unsigned longest_gap_packets = 0;
         unsigned timed_out_frames = 0;
+        unsigned planned_extra_bp = 0; // extra/data ratio for the latest real block layout
         bool has_video = false;
         bool valid_feedback = false;
     };
@@ -45,12 +46,14 @@ private:
     std::int64_t previous_sent_bps_ = 0;
     std::int64_t previous_received_bps_ = 0;
     std::int64_t previous_video_sent_bps_ = 0;
+    std::int64_t previous_base_fec_bps_ = 0;
     std::int64_t min_rtt_ms_ = 0;
     Clock::time_point last_observed_{};
     bool have_observation_ = false;
     unsigned previous_loss_basis_points_ = 0;
     bool have_loss_sample_ = false;
     Clock::time_point congestion_since_{};
+    Clock::time_point last_pressure_{};
     Clock::time_point healthy_since_{};
     Clock::time_point last_video_step_{};
     Clock::time_point last_fec_step_{};
@@ -146,18 +149,29 @@ public:
         const auto received_delta = received - std::min(received, previous_received_bps_);
         const auto sent_delta = sent - previous_sent_bps_;
         const auto video_delta = video_sent - previous_video_sent_bps_;
-        const auto parity_delta = sent_delta - video_delta;
-        const auto received_parity_delta = std::max<std::int64_t>(0,
-            received_delta - std::max<std::int64_t>(0, video_delta));
-        const bool delivery_followed = has_previous_observation && parity_delta > 0 &&
-            received_parity_delta >= parity_delta / 2;
-        const bool delivery_stalled = has_previous_observation && parity_delta > 0 && !delivery_followed;
+        const auto base_fec_delta = base_fec - previous_base_fec_bps_;
+        const auto extra_parity_delta = sent_delta - video_delta - base_fec_delta;
+        const auto received_extra_delta = std::max<std::int64_t>(0,
+            received_delta - std::max<std::int64_t>(0, video_delta) -
+            std::max<std::int64_t>(0, base_fec_delta));
+        const bool delivery_followed = has_previous_observation && extra_parity_delta > 0 &&
+            received_extra_delta >= extra_parity_delta / 2;
+        const bool delivery_stalled = has_previous_observation && extra_parity_delta > 0 && !delivery_followed;
         const bool receive_fell = has_previous_observation && previous_received_bps_ > received &&
             previous_received_bps_ - received > std::max<std::int64_t>(50'000, previous_received_bps_ / 20);
         const bool probe_stalled = delivery_stalled || receive_fell;
         const bool congestion_signal = queue_high || rtt_rising || loss_rising;
+        const bool recovery_demand = sample.unrecovered_basis_points || sample.timed_out_frames;
+        // Once delivery is healthy, probe toward the actual block requirement.
+        // A quiet window can mean the existing parity was useful.
+        const auto planned = video_sent * std::min(24000u, sample.planned_extra_bp) / 10000;
+        const bool needs_protection = recovery_demand || fec_bps_ < planned;
         const bool congested = (probe_stalled && congestion_signal) || persistent_queue ||
-            (rtt_rising && sample.unrecovered_basis_points);
+            (rtt_rising && (recovery_demand || (needs_protection && sample.queue_delay_ms >= 25)));
+        // Backing off parity may briefly drain the queue. Repeated pressure
+        // during the next few reports is part of the same capacity episode.
+        if (congestion_windows_ && now - last_pressure_ > std::chrono::milliseconds(800))
+            congestion_windows_ = 0;
         if (probe_stalled) {
             fec_bps_ = stable_fec_bps_;
         } else if (delivery_followed && !congestion_signal) {
@@ -171,9 +185,11 @@ public:
         previous_sent_bps_ = sent;
         previous_received_bps_ = received;
         previous_video_sent_bps_ = video_sent;
+        previous_base_fec_bps_ = base_fec;
         out.congested = congested;
 
         if (congested) {
+            last_pressure_ = now;
             healthy_windows_ = 0;
             healthy_since_ = Clock::time_point{};
             failure_free_since_ = Clock::time_point{};
@@ -196,28 +212,26 @@ public:
                 last_video_step_ = now;
             }
         } else {
-            congestion_windows_ = 0;
-            congestion_since_ = Clock::time_point{};
             if (healthy_windows_++ == 0) healthy_since_ = now;
             // Add only useful FEC, and only while actual recovery demand exists.
-            if (sample.unrecovered_basis_points && !probe_stalled &&
+            if (needs_protection && !probe_stalled && !rtt_rising && !queue_high &&
                 now - healthy_since_ >= probe_step_period && now - last_fec_step_ >= probe_step_period) {
                 fec_bps_ = std::min(max_extra_fec_bps, fec_bps_ + probe_step);
                 last_fec_step_ = now;
             }
-            if (sample.unrecovered_basis_points) {
+            if (recovery_demand) {
                 failure_free_since_ = Clock::time_point{};
                 failure_free_tracking_ = false;
             } else if (!failure_free_tracking_) {
                 failure_free_since_ = now;
                 failure_free_tracking_ = true;
             }
-            if (!sample.unrecovered_basis_points && healthy_windows_ >= 5 &&
+            if (!recovery_demand && fec_bps_ > planned && healthy_windows_ >= 5 &&
                 failure_free_tracking_ &&
                 now - failure_free_since_ >= std::chrono::seconds(3) &&
                 now - last_fec_step_ >= std::chrono::milliseconds(500)) {
                 // Hold useful protection for several clean seconds, then trim gently.
-                fec_bps_ = std::max<std::int64_t>(0, fec_bps_ -
+                fec_bps_ = std::max<std::int64_t>(planned, fec_bps_ -
                     std::max<std::int64_t>(10'000, fec_bps_ / 20));
                 stable_fec_bps_ = std::min(stable_fec_bps_, fec_bps_);
                 last_fec_step_ = now;
@@ -233,7 +247,7 @@ public:
         }
         out.fec_send_rate_bps = fec_bps_;
         out.video_target_bps = video_bps_;
-        out.probing = !probe_stalled && !congested && sample.unrecovered_basis_points && fec_bps_ > 0;
+        out.probing = !probe_stalled && !congested && needs_protection && fec_bps_ > stable_fec_bps_;
         return out;
     }
 };

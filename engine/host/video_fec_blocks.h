@@ -34,6 +34,32 @@ public:
     static constexpr unsigned ordinary_failure_ppm = 1000;
     static constexpr unsigned key_frame_failure_ppm = 100;
 
+    // Price a frame's complete data/base-FEC datagrams against pure encoded
+    // bytes, not the rounded shard capacity (nor the short frame header).
+    // Optional parity is a separate allowance. The ceiling only keeps the
+    // sender's subsequent rate * 50ms int64 calculation representable.
+    static constexpr std::int64_t max_pacing_rate_bps =
+        (std::numeric_limits<std::int64_t>::max)() / 50'000'000;
+
+    static std::int64_t pacing_rate_bps(std::int64_t video_bps, std::size_t encoded_bytes,
+                                        std::size_t base_wire_bytes, std::int64_t extra_bps = 0) {
+        const auto video = static_cast<std::uint64_t>(std::max<std::int64_t>(1, video_bps));
+        const auto encoded = std::max<std::size_t>(1, encoded_bytes);
+        const auto wire = std::max<std::size_t>(1, base_wire_bytes);
+        std::int64_t base;
+        if (video <= (std::numeric_limits<std::uint64_t>::max)() / wire) {
+            base = static_cast<std::int64_t>(std::min<std::uint64_t>(
+                max_pacing_rate_bps, video * wire / encoded));
+        } else {
+            // Only extreme caller inputs need a wider intermediate; ordinary
+            // frame geometry takes the exact integer path above.
+            const auto rate = static_cast<long double>(video) * wire / encoded;
+            base = rate >= max_pacing_rate_bps ? max_pacing_rate_bps : static_cast<std::int64_t>(rate);
+        }
+        base = std::max<std::int64_t>(1, base);
+        return base + std::clamp<std::int64_t>(extra_bps, 0, max_pacing_rate_bps - base);
+    }
+
     // Packet-count convenience for a zero-percent layout. Earlier blocks are
     // rounded up to a whole shard; the final block receives the remainder.
     static FrameBlocks frame_blocks(unsigned data_packets) {

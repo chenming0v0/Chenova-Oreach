@@ -43,6 +43,8 @@ class VideoProtection {
     Clock::time_point retry_after_{};
     int clamped_request_kbps_ = 0;
     std::optional<VideoFecRate> rate_;
+    unsigned filtered_loss_ = 0;
+    mutable std::atomic<unsigned> planned_extra_bp_{0};
     bool modern_feedback_ = false;
     Clock::time_point last_path_update_{};
     Clock::time_point last_feedback_observed_{};
@@ -168,18 +170,26 @@ public:
             held.fec_send_rate_bps = fec_send_rate_bps();
             return held; // tune() owns bounded expiry; invalid reports are not samples.
         }
+        // Smooth noisy 100 ms estimates over roughly a second. A small
+        // safety margin covers sampling error on sustained lossy paths.
+        const auto raw_loss = std::min(10000u, sample.loss_basis_points);
+        const auto smooth = modern_feedback_ ? (9 * filtered_loss_ + raw_loss + 5) / 10 : raw_loss;
+        filtered_loss_ = smooth;
         modern_feedback_ = true;
         last_feedback_observed_ = sample.observed_at;
         active_.store(Level::normal);
         last_path_update_ = last_expiry_update_ = now;
         auto observed = sample;
+        observed.loss_basis_points = smooth;
+        observed.planned_extra_bp = planned_extra_bp_.load(std::memory_order_relaxed);
         observed.queue_delay_ms = std::max<std::int64_t>(sample.queue_delay_ms, queue_delay_ms());
         auto decision = rate_->update(observed, now);
         fec_send_rate_bps_.store(enabled_ ? decision.fec_send_rate_bps : 0, std::memory_order_relaxed);
         desired_video_target_bps_.store(decision.video_target_bps, std::memory_order_relaxed);
-        loss_basis_points_.store(std::min(10000u, sample.loss_basis_points), std::memory_order_relaxed);
-        recent_gap_packets_.store(std::min(254u, std::max(sample.longest_gap_packets,
-            sample.timed_out_frames ? 1u : 0u)), std::memory_order_relaxed);
+        loss_basis_points_.store(std::min(10000u, smooth + smooth / 5), std::memory_order_relaxed);
+        recent_gap_packets_.store((sample.unrecovered_basis_points || sample.timed_out_frames)
+            ? std::min(254u, std::max(sample.longest_gap_packets, sample.timed_out_frames ? 1u : 0u))
+            : 0u, std::memory_order_relaxed);
         return decision;
     }
 
@@ -321,6 +331,12 @@ public:
             return total;
         };
         const unsigned base_total = parity_count(base);
+        const unsigned planned_total = parity_count(plan.percentage);
+        if (!key && planned_total != std::numeric_limits<unsigned>::max()) {
+            const auto extra = planned_total > base_total ? planned_total - base_total : 0u;
+            planned_extra_bp_.store(static_cast<unsigned>((extra * 10000u + data_packets - 1) / data_packets),
+                                    std::memory_order_relaxed);
+        }
         unsigned selected = base;
         if (base_total != std::numeric_limits<unsigned>::max()) {
             for (unsigned percent = base; percent <= plan.percentage; ++percent) {
@@ -357,6 +373,7 @@ public:
             retry_after_ = Clock::time_point{};
             rate_->set_video_target_bps(static_cast<std::int64_t>(requested) * 1000);
             modern_feedback_ = false;
+            planned_extra_bp_.store(0, std::memory_order_relaxed);
             fec_send_rate_bps_.store(0, std::memory_order_relaxed);
             desired_video_target_bps_.store(static_cast<std::int64_t>(requested) * 1000, std::memory_order_relaxed);
             recent_gap_packets_.store(0, std::memory_order_relaxed);
@@ -386,6 +403,8 @@ public:
                 desired_video_target_bps_.store(expired.video_target_bps, std::memory_order_relaxed);
                 if (now - last_path_update_ >= std::chrono::seconds(2)) {
                     modern_feedback_ = false;
+                    planned_extra_bp_.store(0, std::memory_order_relaxed);
+                    loss_basis_points_.store(0, std::memory_order_relaxed);
                     recent_gap_packets_.store(0, std::memory_order_relaxed);
                     active_.store(Level::normal);
                     desired_.store(Level::normal);

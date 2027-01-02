@@ -66,7 +66,7 @@ static void recovery_demand_reaches_useful_protection() {
         const auto now = start + 1s + i * 100ms;
         const auto sent = 12'000'000 + decision.fec_send_rate_bps;
         decision = controller.update(sample(now, sent, sent * 895 / 1000,
-            1050, 0), now);
+            1050, 0, 36, 0, true, true, 2'000'000, 10'000'000, 0, 0), now);
         assert(!decision.congested);
         assert(decision.video_target_bps == 10'000'000);
         assert(decision.fec_send_rate_bps >= protected_rate);
@@ -113,10 +113,52 @@ static void frame_timeout_is_recovery_demand() {
     assert(decision.fec_send_rate_bps > 0);
 }
 
+static void base_parity_change_cannot_confirm_pending_extra() {
+    const Clock::time_point start{};
+    Controller controller(10'000'000, start);
+    auto decision = controller.update(sample(start, 12'000'000, 10'740'000,
+        1050, 1000, 36, 0, true, true, 2'000'000, 10'000'000), start);
+    decision = controller.update(sample(start + 100ms, 12'000'000, 10'740'000,
+        1050, 1000, 36, 0, true, true, 2'000'000, 10'000'000), start + 100ms);
+    assert(decision.fec_send_rate_bps > 0);
+    const auto pending = decision.fec_send_rate_bps;
+
+    // Total send/receive rises only because mandatory base parity rises. No
+    // optional parity was sent, so this cannot promote the pending allowance.
+    decision = controller.update(sample(start + 200ms, 12'250'000, 10'963'750,
+        1050, 1000, 36, 0, true, true, 2'250'000, 10'000'000), start + 200ms);
+    assert(decision.fec_send_rate_bps == pending);
+    decision = controller.update(sample(start + 300ms, 12'250'000, 10'963'750,
+        1050, 1000, 36, 0, true, true, 2'250'000, 10'000'000), start + 300ms);
+    assert(decision.fec_send_rate_bps == pending);
+}
+
+static void observed_gap_alone_can_decay_after_recovery() {
+    const Clock::time_point start{};
+    Controller controller(10'000'000, start);
+    auto decision = controller.update(sample(start, 12'000'000, 10'740'000), start);
+    for (int i = 1; i <= 10; ++i) {
+        const auto now = start + i * 100ms;
+        const auto sent = 12'000'000 + decision.fec_send_rate_bps;
+        decision = controller.update(sample(now, sent, sent * 895 / 1000), now);
+    }
+    assert(decision.fec_send_rate_bps > 0);
+    const auto held_rate = decision.fec_send_rate_bps;
+    for (int i = 1; i <= 31; ++i) {
+        const auto now = start + 1s + i * 100ms;
+        const auto sent = 12'000'000 + decision.fec_send_rate_bps;
+        decision = controller.update(sample(now, sent, sent * 895 / 1000,
+            1050, 0, 36, 0, true, true, 2'000'000, 10'000'000, 1, 0), now);
+    }
+    assert(decision.fec_send_rate_bps < held_rate);
+}
+
 int main() {
     recovery_demand_reaches_useful_protection();
     queue_congestion_does_not_require_recovery_failure();
     frame_timeout_is_recovery_demand();
+    base_parity_change_cannot_confirm_pending_extra();
+    observed_gap_alone_can_decay_after_recovery();
     const Clock::time_point start{};
     Controller controller(10'000'000, start);
 

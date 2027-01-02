@@ -32,6 +32,7 @@ struct Scenario {
     std::uint32_t seed;
     unsigned burst_packets;
     bool capacity_step = true;
+    bool conserved_path = false;
 };
 
 std::uint32_t mix(std::uint32_t seed, std::uint64_t frame, unsigned packet, bool parity) {
@@ -94,9 +95,11 @@ Layout layout_for(unsigned packets, unsigned percent, unsigned minimum_parity) {
 
 struct Stage {
     unsigned windows = 0;
+    unsigned modeled_frames = 0;
     std::uint64_t legacy_failures = 0, adaptive_failures = 0;
     std::uint64_t legacy_parity_packets = 0, adaptive_parity_packets = 0;
     std::uint64_t video_bytes = 0, base_bytes = 0, extra_bytes = 0, received_bytes = 0;
+    std::uint64_t data_packets = 0, data_lost = 0;
     std::int64_t min_video_target_bps = requested_video_bps;
     std::int64_t last_video_target_bps = requested_video_bps;
     std::int64_t min_legacy_target_bps = requested_video_bps;
@@ -116,6 +119,10 @@ struct Outcome {
     std::int64_t min_adaptive_video_bps = requested_video_bps;
     std::int64_t peak_extra_allowance_bps = 0;
     std::int64_t max_adaptive_queue_ms = 0;
+    std::uint64_t injected_burst_packets = 0;
+    unsigned injected_burst_frames = 0;
+    unsigned longest_injected_gap = 0;
+    std::uint64_t extra_recovered_blocks = 0;
 };
 
 Outcome replay(const Scenario& scenario) {
@@ -360,6 +367,8 @@ struct FrameCounts {
     unsigned base_parity_packets = 0;
     unsigned received_data = 0, received_parity = 0;
     unsigned failed_blocks = 0;
+    unsigned injected_burst_packets = 0;
+    unsigned extra_recovered_blocks = 0;
     unsigned longest_gap = 0;
 };
 
@@ -370,12 +379,14 @@ FrameCounts transport_frame(const Scenario& scenario, std::uint64_t frame, const
     const auto frame_us = static_cast<std::int64_t>(frame * 1'000'000 / fps);
     unsigned offset = 0, current_gap = 0;
     for (unsigned block = 0; block < layout.count; ++block) {
-        unsigned received_data = 0, received_parity = 0;
+        unsigned received_data = 0, received_parity = 0, received_base_parity = 0;
         for (unsigned p = 0; p < layout.data[block]; ++p) {
             const bool served = path.offer(frame_us, capacity);
             const bool received = served && !data_lost(scenario, frame, offset + p, random_threshold, 0);
             out.data_packets++;
             out.sent_data_packets += served;
+            if (served && frame % fps == 0 && offset + p < scenario.burst_packets)
+                ++out.injected_burst_packets;
             received_data += received;
             current_gap = received ? 0u : current_gap + 1u;
             out.longest_gap = std::max(out.longest_gap, current_gap);
@@ -387,13 +398,15 @@ FrameCounts transport_frame(const Scenario& scenario, std::uint64_t frame, const
             if (served && block < base_layout.count && p < base_layout.parity[block])
                 out.base_parity_packets++;
             received_parity += received;
+            if (received && block < base_layout.count && p < base_layout.parity[block])
+                ++received_base_parity;
             current_gap = received ? 0u : current_gap + 1u;
             out.longest_gap = std::max(out.longest_gap, current_gap);
         }
         out.failed_blocks += received_data + received_parity < layout.data[block];
+        out.extra_recovered_blocks += received_data + received_base_parity < layout.data[block] &&
+                                      received_data + received_parity >= layout.data[block];
         out.data_lost += layout.data[block] - received_data;
-        out.data_packets += layout.data[block];
-        out.parity_packets += layout.parity[block];
         out.received_data += received_data;
         out.received_parity += received_parity;
         offset += layout.data[block];
@@ -413,8 +426,8 @@ Outcome replay_conserved(const Scenario& scenario) {
     std::int64_t old_video_target = requested_video_bps;
     unsigned old_percent = base_percent;
 
-    // Only burst-free isolated cases use this path: no threshold compensation
-    // is needed. The original mixed loss generator remains unchanged above.
+    // Serial-path scenarios include 4/8/16-packet bursts as well as isolated
+    // random-loss and capacity-step runs. Historical mixed runs remain in replay().
     for (unsigned window = 0; window < duration_seconds * 10; ++window) {
         const unsigned stage_index = window < 1200 ? 0u : window < 2400 ? 1u : 2u;
         auto& stage = result.stages[stage_index];
@@ -427,10 +440,11 @@ Outcome replay_conserved(const Scenario& scenario) {
         const unsigned old_k = std::max(1u, static_cast<unsigned>(
             (nominal_data_packets * old_video_target + requested_video_bps - 1) / requested_video_bps));
         const auto baseline = layout_for(new_k, base_percent, min_parity_packets);
-    const auto old_base = layout_for(old_k, base_percent, min_parity_packets);
-    if (!old_layout.valid || !old_base.valid) return result;
+        const auto old_layout = layout_for(old_k, old_percent, min_parity_packets);
+        const auto old_base = layout_for(old_k, base_percent, min_parity_packets);
+        if (!baseline.valid || !old_layout.valid || !old_base.valid) continue;
 
-    const auto extra_rate = adaptive.fec_send_rate_bps();
+        const auto extra_rate = adaptive.fec_send_rate_bps();
         const auto model_base_wire_rate = target * (new_k + baseline.total_parity) / new_k;
         const auto model_paced_rate = model_base_wire_rate + extra_rate;
         new_path.max_delay_us = 0;
@@ -474,14 +488,20 @@ Outcome replay_conserved(const Scenario& scenario) {
                                                     capacity, target_loss_basis_points);
             const auto new_frame = transport_frame(scenario, frame, selected, baseline, new_path,
                                                     capacity, target_loss_basis_points);
+            ++stage.modeled_frames;
+            result.injected_burst_packets += new_frame.injected_burst_packets;
+            result.extra_recovered_blocks += new_frame.extra_recovered_blocks;
+            result.injected_burst_frames += new_frame.injected_burst_packets != 0;
+            result.longest_injected_gap = std::max(result.longest_injected_gap,
+                                                  new_frame.injected_burst_packets);
             old_failed_frames += old_frame.failed_blocks != 0;
             new_failed_frames += new_frame.failed_blocks != 0;
             legacy.report(static_cast<std::uint32_t>(frame), 0, old_k, old_layout.total_parity,
                           old_frame.received_data, old_frame.received_parity);
-            result.legacy_parity_packets += old_layout.total_parity;
-            result.adaptive_parity_packets += selected.total_parity;
-            stage.legacy_parity_packets += old_layout.total_parity;
-            stage.adaptive_parity_packets += selected.total_parity;
+            result.legacy_parity_packets += old_frame.parity_packets;
+            result.adaptive_parity_packets += new_frame.parity_packets;
+            stage.legacy_parity_packets += old_frame.parity_packets;
+            stage.adaptive_parity_packets += new_frame.parity_packets;
             total.sent_bytes += new_frame.sent_bytes;
             total.received_bytes += new_frame.received_bytes;
             total.data_packets += new_frame.data_packets;
@@ -493,7 +513,7 @@ Outcome replay_conserved(const Scenario& scenario) {
             block_count += selected.count;
             longest_gap = std::max(longest_gap, new_frame.longest_gap);
             base_bytes += static_cast<std::uint64_t>(new_frame.base_parity_packets) * packet_bytes;
-            optional_bytes += static_cast<std::uint64_t>(actual_extra) * packet_bytes;
+            optional_bytes += static_cast<std::uint64_t>(new_frame.parity_packets - new_frame.base_parity_packets) * packet_bytes;
         }
 
         const auto now = start + std::chrono::milliseconds((window + 1) * 100);
@@ -506,7 +526,7 @@ Outcome replay_conserved(const Scenario& scenario) {
         sample.base_fec_bps = rate(base_bytes);
         sample.queue_delay_ms = new_path.max_delay_us / 1000;
         sample.rtt_ms = 36 + 2 * sample.queue_delay_ms;
-        const auto total_packets = total.data_packets + total.parity_packets;
+        const auto total_packets = total.sent_data_packets + total.parity_packets;
         const auto total_received = total.received_data + total.received_parity;
         sample.loss_basis_points = total_packets
             ? (total_packets - total_received) * 10'000 / total_packets : 0;
@@ -535,6 +555,8 @@ Outcome replay_conserved(const Scenario& scenario) {
         stage.legacy_failures += old_failed_frames;
         stage.adaptive_failures += new_failed_frames;
         stage.video_bytes += static_cast<std::uint64_t>(total.sent_data_packets) * packet_bytes;
+        stage.data_packets += total.data_packets;
+        stage.data_lost += total.data_lost;
         stage.base_bytes += base_bytes;
         stage.extra_bytes += optional_bytes;
         stage.received_bytes += total.received_bytes;
@@ -561,23 +583,34 @@ int main() {
         Scenario{"capacity-step / seed-57", 57, 0, true},
         Scenario{"capacity-step / seed-211", 211, 0, true},
         Scenario{"capacity-step / seed-2027", 2027, 0, true},
+        Scenario{"serial-burst-4 / seed-57", 57, 4, false, true},
+        Scenario{"serial-burst-8 / seed-211", 211, 8, false, true},
+        Scenario{"serial-burst-16 / seed-2027", 2027, 16, false, true},
     };
     std::cout << "Synthetic production-policy replay (model only; no network/decoder)\n"
               << "duration=300s fps=60 video target=10Mbps; capacity-step cases 30->12->30Mbps (120..240s)\n"
               << "nominal K=20, 1000B packets, base=20%, min parity=2, expected data loss=10.5%\n"
+              << "observed_data_loss_pct includes offered source data dropped by the synthetic sender deadline\n"
               << "nominal actual video=9.6Mbps is deliberately below 10Mbps encoder target\n"
-              << "original mixed cases keep the historical 8-packet bucket/queue approximation for traceability\n"
+              << "historical mixed cases retain the original 8-packet approximation for traceability only (not pass gates)\n"
               << "isolated cases use 50ms rate credits and capacity-serialized 50ms deadline drops without permanent queue debt\n"
+              << "token credits are charged when optional parity is selected/admitted, not as a socket-success claim\n"
+              << "modeled timed_out_frames means unrecovered frames within the synthetic sender 50ms window\n"
               << "isolated RTT is a synthetic proxy (36ms + twice modeled sender serialization delay), not network telemetry\n"
               << "legacy target derating is modelled; both use same base loss stream plus load-dependent queue drops\n"
               << "scenario,observed_data_loss_pct,legacy_unrecovered_frames,adaptive_unrecovered_frames,"
                  "legacy_parity_packets,adaptive_parity_packets,adaptive_video_target_min_bps,peak_extra_allowance_bps,max_model_queue_ms\n"
               << "stage_columns:stage,scenario,begin_s,end_s,legacy_target_min_bps,legacy_target_end_bps,"
                  "adaptive_target_min_bps,adaptive_target_end_bps,actual_video_mean_bps,base_fec_mean_bps,"
-                 "extra_fec_mean_bps,received_mean_bps,legacy_failures,adaptive_failures,legacy_parity_packets,"
-                 "adaptive_parity_packets,peak_extra_allowance_bps,max_model_queue_ms\n";
+                 "extra_fec_mean_bps,received_mean_bps,legacy_failures,adaptive_failures,legacy_unrecovered_pct,"
+                 "adaptive_unrecovered_pct,legacy_parity_packets,adaptive_parity_packets,"
+                 "peak_extra_allowance_bps,max_model_queue_ms\n";
+    std::array<Outcome, scenarios.size()> results{};
+    unsigned scenario_index = 0;
     for (const auto& scenario : scenarios) {
-        const auto result = scenario.burst_packets ? replay(scenario) : replay_conserved(scenario);
+        const auto result = scenario.conserved_path || !scenario.burst_packets
+            ? replay_conserved(scenario) : replay(scenario);
+        results[scenario_index++] = result;
         const double loss_percent = result.data_total
             ? 100.0 * result.data_lost / result.data_total : 0.0;
         std::cout << scenario.name << ',' << std::fixed << std::setprecision(2) << loss_percent << ','
@@ -599,9 +632,96 @@ int main() {
                       << ',' << bps(stage.video_bytes) << ',' << bps(stage.base_bytes)
                       << ',' << bps(stage.extra_bytes) << ',' << bps(stage.received_bytes)
                       << ',' << stage.legacy_failures << ',' << stage.adaptive_failures
+                      << ',' << std::fixed << std::setprecision(2)
+                      << (stage.windows ? 100.0 * stage.legacy_failures / (stage.windows * frames_per_window) : 0.0)
+                      << ',' << (stage.windows ? 100.0 * stage.adaptive_failures / (stage.windows * frames_per_window) : 0.0)
                       << ',' << stage.legacy_parity_packets << ',' << stage.adaptive_parity_packets
                       << ',' << stage.peak_extra_allowance_bps << ',' << stage.max_queue_ms << '\n';
         }
     }
-    return 0;
+    bool passed = true;
+    scenario_index = 0;
+    for (const auto& scenario : scenarios) {
+        const auto& result = results[scenario_index++];
+        const auto fail = [&passed, &scenario](std::string_view reason) {
+            std::cerr << "FAIL: " << scenario.name << ": " << reason << std::endl;
+            passed = false;
+        };
+        if (scenario.burst_packets && !scenario.conserved_path) {
+            // Historical mixed-loss/8-packet approximation is preserved for traceability,
+            // not treated as a passing adaptive-regression gate.
+            continue;
+        }
+        if (!result.data_total) {
+            fail("conserved scenario has no data coverage");
+            continue;
+        }
+        constexpr std::array<unsigned, 3> expected_windows{1200, 1200, 600};
+        for (unsigned i = 0; i < result.stages.size(); ++i) {
+            const auto& stage = result.stages[i];
+            if (stage.windows != expected_windows[i] || stage.modeled_frames != expected_windows[i] * frames_per_window)
+                fail("conserved scenario has incomplete window/frame coverage");
+        }
+        if (scenario.conserved_path) {
+            const auto forced_minimum = static_cast<std::uint64_t>(scenario.burst_packets) * duration_seconds;
+            if (result.injected_burst_packets != forced_minimum ||
+                result.injected_burst_frames != duration_seconds ||
+                result.longest_injected_gap != scenario.burst_packets)
+                fail("serial burst did not inject every intended consecutive data gap");
+            const auto matching = std::find_if(scenarios.begin(), scenarios.end(), [&](const Scenario& candidate) {
+                return candidate.seed == scenario.seed && !candidate.burst_packets && !candidate.capacity_step;
+            });
+            if (matching == scenarios.end()) {
+                fail("serial burst has no same-seed random-only baseline");
+                continue;
+            }
+            const auto& random = results[static_cast<unsigned>(matching - scenarios.begin())];
+            std::cout << "burst_comparison," << scenario.name << ",random_adaptive_failures,"
+                      << random.adaptive_failed_frames << ",burst_adaptive_failures,"
+                      << result.adaptive_failed_frames << ",injected_packets," << result.injected_burst_packets
+                      << ",longest_injected_gap," << result.longest_injected_gap << std::endl;
+            if (result.min_adaptive_video_bps != requested_video_bps)
+                fail("sufficient-capacity serial burst changed the 10Mbps video target");
+            if (result.extra_recovered_blocks == 0)
+                fail("serial burst extra FEC never enabled a modeled block recovery");
+            for (const auto& stage : result.stages) {
+                if (stage.extra_bytes == 0)
+                    fail("serial burst stage did not admit additional FEC");
+            }
+            continue;
+        }
+        if (result.stages[0].data_packets == 0 || result.stages[0].extra_bytes == 0)
+            fail("stable random-loss scenario lacks source coverage or admitted extra FEC");
+        for (unsigned i = 0; i < result.stages.size(); ++i) {
+            const auto& stage = result.stages[i];
+            if (stage.data_packets == 0 || stage.modeled_frames != stage.windows * frames_per_window) {
+                fail("random/capacity stage has empty or skipped frame coverage");
+                continue;
+            }
+            if (!scenario.capacity_step && stage.extra_bytes == 0)
+                fail("stable random-loss stage did not admit additional FEC");
+            if (!scenario.capacity_step && stage.adaptive_failures * 1000 >
+                static_cast<std::uint64_t>(stage.windows) * frames_per_window)
+                fail("stable random-loss stage exceeds 0.1% modeled unrecovered frames");
+
+        }
+        if (scenario.capacity_step) {
+            const auto& constrained = result.stages[1];
+            const auto& recovered = result.stages[2];
+            if (constrained.min_video_target_bps >= requested_video_bps)
+                fail("capacity step did not lower the modeled video target");
+            if (recovered.last_video_target_bps != requested_video_bps)
+                fail("capacity recovery did not restore the modeled video target");
+            if (result.max_adaptive_queue_ms > 50)
+                fail("capacity-step modeled queue exceeded sender's 50ms deadline");
+            if (constrained.extra_bytes >= result.stages[0].extra_bytes ||
+                constrained.video_bytes + constrained.base_bytes + constrained.extra_bytes >
+                    static_cast<std::uint64_t>(low_capacity_bps) * constrained.windows / 80 +
+                    static_cast<std::uint64_t>(low_capacity_bps) / 160)
+                fail("capacity step did not withdraw extra FEC or respect mean path service");
+        } else if (result.min_adaptive_video_bps < requested_video_bps) {
+            fail("stable random-loss scenario changed the 10Mbps video target");
+        }
+    }
+    return passed ? 0 : 1;
 }

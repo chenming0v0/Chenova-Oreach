@@ -69,7 +69,7 @@ if ($LASTEXITCODE -ne 0) { throw 'video_fec_replay compile failed' }
 if ($LASTEXITCODE -ne 0) { throw 'video_fec_replay failed' }
 ```
 
-该回放调用生产 `VideoProtection`（及其块/速率策略），使用固定合成丢包、突发、容量与队列模型，按各块收到的数据/校验包数量预测未恢复帧；并不执行真实 RS 字节解码、媒体编解码、socket 传输或实际链路测速。因此输出只能用于策略模型对照，不是媒体回环结果，也不是用户网络实测。
+该回放调用生产 `VideoProtection`（及其块/速率策略），使用固定合成丢包、突发、容量与队列模型，并根据模型收到的数据/校验包数量估计未恢复帧；它不执行真实 RS 字节解码、媒体编解码、socket 传输或实际链路测速。回放有针对随机-only、容量骤降/恢复及 serial-path 突发场景的模型门槛；旧 mixed burst 输出保留追溯且不作为通过门槛。成功退出只代表合成策略模型条件通过，不是媒体回环结果或用户网络实测。
 
 ## 额外离线检查入口
 
