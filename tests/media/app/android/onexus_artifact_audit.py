@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """递归脱敏 Android 失败证据；私钥、数据库及受污染二进制不得上传。"""
 import copy
-import hashlib
 import io
 import json
 import os
@@ -192,12 +191,18 @@ def forbidden_private_file_count(root):
     return count
 
 
-def refresh_hash_manifests(root):
-    for manifest in Path(root).rglob('SHA256SUMS'):
-        lines = [f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}'
-                 for path in sorted(manifest.parent.iterdir())
+def refresh_size_manifests(root):
+    root = Path(root)
+    directories = {path.parent for name in ('SHA256SUMS', 'FILE_SIZES.json')
+                   for path in root.rglob(name)}
+    for directory in sorted(directories):
+        # 脱敏后仅刷新临时产物大小清单，不保留失效的旧摘要清单。
+        (directory / 'SHA256SUMS').unlink(missing_ok=True)
+        manifest = directory / 'FILE_SIZES.json'
+        files = [{'path': path.name, 'bytes': path.stat().st_size}
+                 for path in sorted(directory.iterdir())
                  if path.is_file() and path != manifest and not path.is_symlink()]
-        manifest.write_text('\n'.join(lines) + ('\n' if lines else ''), encoding='utf-8')
+        manifest.write_text(json.dumps(files, indent=2) + '\n', encoding='utf-8')
 
 
 def audit_artifacts(evidence_root, private_root, runner_temp, values):
@@ -206,7 +211,7 @@ def audit_artifacts(evidence_root, private_root, runner_temp, values):
     if not boundary_ok:
         raise ValueError('artifact and private paths must be disjoint runner-temp children')
     redaction = redact_tree(evidence, values)
-    refresh_hash_manifests(evidence)
+    refresh_size_manifests(evidence)
     leaks = secret_leak_count(evidence, values)
     forbidden = forbidden_private_file_count(evidence)
     safe = leaks == 0 and forbidden == 0

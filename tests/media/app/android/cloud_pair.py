@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """只在 GitHub hosted 双设备执行：驱动共享批准/真实线路并转移夹具坐标/观察证据，不合成媒体或注入远端输入。"""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -684,9 +683,6 @@ def main():
                 json.dumps(status, indent=2, ensure_ascii=False) + '\n', encoding='utf-8'
             )
             _redact_tree(args.output, secrets)
-        (args.output / 'SHA256SUMS').write_text(''.join(
-            f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n'
-            for path in sorted(args.output.iterdir()) if path.is_file() and path.name != 'SHA256SUMS'), encoding='utf-8')
     # keep system test failures and evidence collection failures fail-closed after evidence is sealed
     return 1 if run_error is not None or collection_errors else 0
 

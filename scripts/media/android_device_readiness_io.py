@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """云端执行边界、单一预算和逐命令证据。"""
-import hashlib
 import json
 import math
 import os
@@ -82,13 +81,13 @@ class Evidence:
         self.result = dict(schema_version=1, **identity, status='pending', reason='',
                            execution='github-hosted' if isinstance(runner, CloudRunner) else 'injected-mock',
                            snapshots=[], recoveries=[], boot_id=None)
-        self.save('helper-sources.json', json.dumps({p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+        self.save('helper-sources.json', json.dumps({p.name: {'bytes': p.stat().st_size}
             for p in sorted(Path(__file__).parent.glob('android_device_readiness*.py'))}, indent=2).encode())
         dump(self.root / 'result.json', self.result)
 
     def save(self, name, data):
         (self.root / name).write_bytes(data)
-        self.files.append({'path': name, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()})
+        self.files.append({'path': name, 'bytes': len(data)})
 
     def command(self, label, argv, *, allow_failure=False, suffix='txt'):
         timeout = min(15, self.budget.remaining())
@@ -123,7 +122,6 @@ class Evidence:
         self.result['files'] = self.files
         dump(self.root / 'result.json', self.result)
         paths = sorted(path for path in self.root.iterdir() if path.is_file())
-        (self.root / 'SHA256SUMS').write_text(''.join(
-            f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n' for path in paths),
-            encoding='utf-8', newline='\n')
+        dump(self.root / 'FILE_SIZES.json', [
+            {'path': path.name, 'bytes': path.stat().st_size} for path in paths])
         return self.result

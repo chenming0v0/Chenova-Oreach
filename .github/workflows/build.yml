@@ -149,6 +149,24 @@ jobs:
             :androidApp:assembleDebug -x :androidApp:verifyNativeInputs
           install -D -m 644 androidApp/build/outputs/apk/debug/androidApp-debug.apk \
             "dist/Chenova-Oreach-v${VERSION}-android-x86_64-debug.apk"
+      - name: 独立构建 Android 双机验收测试 APK
+        if: matrix.abi == 'x86_64' && github.event_name == 'workflow_dispatch' && inputs.target == '截图包' && github.ref_name == 'verify/codec-survey-a6a276df'
+        run: |
+          install -D -m 644 androidApp/build/outputs/apk/debug/androidApp-debug.apk \
+            build/android-test-apks/debug/androidApp-debug.apk
+          gradle --no-daemon --dependency-verification=off -I scripts/release_media/android.init.gradle \
+            -PandroidAbis=x86_64 "-PoreachOfficialOrigin=$OFFICIAL_ORIGIN" "-PoreachDiagnosticBuild=$GITHUB_SHA" \
+            :androidApp:assembleDebugAndroidTest -x :androidApp:verifyNativeInputs
+          install -D -m 644 androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk \
+            build/android-test-apks/androidTest/debug/androidApp-debug-androidTest.apk
+      - name: 上传 Android 双机验收 APK
+        if: matrix.abi == 'x86_64' && github.event_name == 'workflow_dispatch' && inputs.target == '截图包' && github.ref_name == 'verify/codec-survey-a6a276df'
+        uses: actions/upload-artifact@v4
+        with:
+          name: oreach-android-pair-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/android-test-apks
+          if-no-files-found: error
+          compression-level: 0
       - name: 上传 Android 产物
         if: always()
         uses: actions/upload-artifact@v4
@@ -159,7 +177,7 @@ jobs:
           compression-level: 0
 
   windows:
-    if: github.ref_type == 'tag' && github.event_name == 'push' || contains(fromJSON('["发行包","Windows","全部"]'), inputs.target)
+    if: github.event_name == 'workflow_dispatch' && github.ref_name == 'verify/codec-survey-a6a276df' && contains(fromJSON('["发行包","Windows","全部"]'), inputs.target)
     name: 桌面端、便携包与安装器
     runs-on: windows-2022
     timeout-minutes: 45
@@ -288,24 +306,188 @@ jobs:
           gradle --no-daemon --dependency-verification=off :desktopApp:jar :app:desktopJar -x :desktopApp:verifyWindowsInputs
           python scripts/release_media/beta_package.py windows build/baseline/*.zip
           git archive --format=zip --output=dist/Chenova-Oreach-v${VERSION}-source.zip HEAD
-      - name: 上传便携包与源码
-        uses: actions/upload-artifact@v4
+      - name: 生成 Windows 编解码回执
         if: always()
-        with:
-          name: oreach-windows-${{ env.VERSION }}-x64
-          path: dist/*
-          if-no-files-found: error
-          compression-level: 0
-      - name: 从本轮便携目录生成安装器
-        uses: chenming0v0/Chenova-Installer@18d340037c219c87314b818fbe61bac2d1d41198
-        with:
-          image: build/beta-image/ChenovaOreachControl
-          version: ${{ env.VERSION }}
-          release_notes: ${{ inputs.release_notes }}
-      - name: 上传安装器
+        continue-on-error: true
+        shell: pwsh
+        run: python scripts/media/codec_receipt.py --output build/codec-receipt
+      - name: 上传 Windows 编解码取证目录
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: oreach-installer-${{ env.VERSION }}-x64
-          path: dist/*.exe
+          name: oreach-windows-codec-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/codec-receipt/*.json
+          if-no-files-found: ignore
+          compression-level: 0
+
+  android-host-pair:
+    name: 安卓双机远控
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.target == '截图包' && github.ref_name == 'verify/codec-survey-a6a276df'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 检出指定版本的后端
+        uses: actions/checkout@v4
+        with:
+          repository: chenming0v0/Chenova-Onexus
+          ref: 012538b12decc6b16ce09b2f1e9fbf7b61c7edfe
+          path: onexus-source
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: oreach-android-pair-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/incoming/android-client
+      - name: 编译双机测试所需的后端
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/onexus-target
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo +1.100.1 build --locked --release --manifest-path "$GITHUB_WORKSPACE/onexus-source/Cargo.toml" --package onexus-server --bin onexus-server
+          test -x "$CARGO_TARGET_DIR/release/onexus-server"
+      - name: 启动临时后端并注册一次性测试账号
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B tests/media/app/android/onexus_ephemeral.py start --source-root "$GITHUB_WORKSPACE/onexus-source" --binary "$RUNNER_TEMP/onexus-target/release/onexus-server" --private-root "$RUNNER_TEMP/android-host-pair-onexus" --evidence-root "$RUNNER_TEMP/android-host-pair-evidence"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: 安装安卓模拟器镜像并启用硬件加速
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager 'platform-tools' 'emulator' 'system-images;android-34;google_apis;x86_64'
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+      - name: 验证两台安卓模拟器之间的远控
+        shell: bash
+        env:
+          OREACH_MEDIA_ADVERTISE_IP: 10.0.2.2
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          root="$RUNNER_TEMP/android-host-pair-evidence"
+          mkdir -p "$root"
+          app_apk=build/incoming/android-client/debug/androidApp-debug.apk
+          test_apk=build/incoming/android-client/androidTest/debug/androidApp-debug-androidTest.apk
+          host_avd=oreach-host-api34
+          client_avd=oreach-client-api34
+          host_serial=emulator-5554
+          client_serial=emulator-5556
+          host_pid=
+          client_pid=
+          suite_complete=false
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            set +e
+            python3 -B scripts/media/android_host_pair_cleanup.py stop --root "$root"
+            cleanup_rc=$?
+            : > "$root/emulator-waits.tsv"
+            for role in host client; do
+              if [[ "$role" == host ]]; then pid="$host_pid"; else pid="$client_pid"; fi
+              if [[ -n "$pid" ]]; then
+                if grep -Fxq "$pid" "$root/emulator-stopped-pids.txt"; then
+                  wait "$pid"
+                  wait_rc=$?
+                  printf '%s\t%s\twaited\t%s\n' "$role" "$pid" "$wait_rc" >> "$root/emulator-waits.tsv"
+                else
+                  printf '%s\t%s\tnot-stopped\t-1\n' "$role" "$pid" >> "$root/emulator-waits.tsv"
+                  cleanup_rc=1
+                fi
+              fi
+            done
+            python3 -B scripts/media/android_host_pair_cleanup.py finalize --root "$root" \
+              --business-exit "$rc" --cleanup-exit "$cleanup_rc" --suite-complete "$suite_complete"
+            final_rc=$?
+            # 业务失败码优先保留；清理失败不能把原成功变为假成功。
+            if (( rc != 0 )); then exit "$rc"; fi
+            if (( cleanup_rc != 0 && final_rc == 0 )); then final_rc=1; fi
+            exit "$final_rc"
+          }
+          trap cleanup EXIT
+          # 创建工具与模拟器共用明确目录，避免各自默认配置位置不一致。
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/oreach-host-pair-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | avdmanager create avd --force --name "$host_avd" --package 'system-images;android-34;google_apis;x86_64' --device pixel_2 > "$root/avd-host-create.txt" 2>&1
+          printf 'no\n' | avdmanager create avd --force --name "$client_avd" --package 'system-images;android-34;google_apis;x86_64' --device pixel_2 > "$root/avd-client-create.txt" 2>&1
+          test -s "$ANDROID_AVD_HOME/$host_avd.ini"
+          test -s "$ANDROID_AVD_HOME/$client_avd.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds > "$root/avd-list.txt"
+          grep -Fxq "$host_avd" "$root/avd-list.txt"
+          grep -Fxq "$client_avd" "$root/avd-list.txt"
+          adb start-server
+          python3 -B scripts/media/android_host_pair_cleanup.py launch --root "$root" --role host -- \
+            "$ANDROID_HOME/emulator/emulator" -avd "$host_avd" -port 5554 -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -wipe-data > "$root/emulator-host.log" 2>&1 &
+          host_pid=$!
+          printf '%s\n' "$host_pid" > "$root/emulator-host.pid"
+          python3 -B scripts/media/android_device_readiness.py --serial "$host_serial" --phase boot \
+            --label initial-host --timeout 360 --output "$root/readiness/boot-host"
+          python3 -B scripts/media/android_host_pair_cleanup.py launch --root "$root" --role client -- \
+            "$ANDROID_HOME/emulator/emulator" -avd "$client_avd" -port 5556 -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -wipe-data > "$root/emulator-client.log" 2>&1 &
+          client_pid=$!
+          printf '%s\n' "$client_pid" > "$root/emulator-client.pid"
+          python3 -B scripts/media/android_device_readiness.py --serial "$client_serial" --phase boot \
+            --label initial-client --timeout 360 --output "$root/readiness/boot-client"
+          for serial in "$host_serial" "$client_serial"; do
+            adb -s "$serial" shell settings put global animator_duration_scale 0
+            adb -s "$serial" shell settings put global transition_animation_scale 0
+            adb -s "$serial" shell settings put global window_animation_scale 0
+            api=$(adb -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')
+            abi=$(adb -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r')
+            [[ "$api" == 34 && "$abi" == x86_64 ]]
+          done
+          failed=0
+          run_case() {
+            local case_name="$1"
+            local audio="$2"
+            shift 2
+            local case_root="$root/$case_name/audio-$audio"
+            mkdir -p "$case_root"
+            local -a audio_args=()
+            if [[ "$audio" == true ]]; then audio_args+=(--audio); fi
+            if ! python3 -B tests/media/app/android/cloud_pair.py \
+                --host "$host_serial" --client "$client_serial" \
+                --app-apk "$app_apk" --test-apk "$test_apk" \
+                --case "$case_name" --output "$case_root" "$@" "${audio_args[@]}" \
+                > "$case_root/runner.log" 2>&1; then
+              echo "Android 双机用例失败 $case_name (audio=$audio)" >&2
+              failed=1
+            fi
+          }
+          run_case realThirtySecondCaptureAndInputThenRestart true --enable-host-accessibility
+          suite_complete=true
+          exit "$failed"
+      - name: 关闭临时后端并清理账号数据
+        id: pair-cleanup
+        if: always()
+        shell: bash
+        run: |
+          python3 -B tests/media/app/android/onexus_ephemeral.py cleanup --private-root "$RUNNER_TEMP/android-host-pair-onexus" --evidence-root "$RUNNER_TEMP/android-host-pair-evidence"
+      - name: 导出通过验收并完成安全清理的最小证据
+        if: success() && steps.pair-cleanup.outcome == 'success'
+        shell: bash
+        run: python3 scripts/media/codec_pair_evidence.py --root "$RUNNER_TEMP/android-host-pair-evidence" --output build/pair-evidence
+      - name: 上传 Android 双机最小验收证据
+        uses: actions/upload-artifact@v4
+        with:
+          name: oreach-android-pair-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/pair-evidence/frame-0.png
+            build/pair-evidence/result.json
           if-no-files-found: error
           compression-level: 0

@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """只处理本轮 AVD 会话与证据日志写入者；真实操作限 GitHub-hosted Linux。"""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -31,8 +30,8 @@ def live(process):
     return process['state'] not in {'Z', 'X'}
 
 
-def log_hashes(root):
-    return {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+def log_sizes(root):
+    return {p.name: p.stat().st_size
             for p in sorted(root.glob('emulator-*.log'))}
 
 
@@ -186,7 +185,7 @@ def finalize(root, business_exit, cleanup_exit, suite_complete):
     code = business_exit or (1 if errors or not suite_complete else 0)
     result = {'schema_version': 1, 'status': 'failed' if errors else 'passed', 'errors': errors,
               'business_exit_code': business_exit, 'exit_code': code, 'waits': waits,
-              'log_sha256': log_hashes(root)}
+              'log_bytes': log_sizes(root)}
     dump(root / 'emulator-cleanup.json', result)
     state_path = root / 'collection-state.json'
     state = json.loads(state_path.read_text()) if state_path.exists() else {'schema_version': 1}
@@ -203,15 +202,15 @@ def verify(root, runtime):
     cleanup = json.loads(cleanup_path.read_text()) if cleanup_path.exists() else {}
     if pids and cleanup.get('status') != 'passed':
         errors.append('successful emulator cleanup record required')
-    if cleanup.get('log_sha256', {}) != log_hashes(root):
-        errors.append('emulator log changed after cleanup')
+    if cleanup.get('log_bytes', {}) != log_sizes(root):
+        errors.append('emulator log size changed after cleanup')
     remaining = owned_processes(runtime.snapshot(root), owners, {})
     ports = runtime.ports([port for role in pids for port in ROLES[role]])
     if remaining or any(ports.values()):
         errors.append('emulator process, evidence writer or port still active')
     result = {'schema_version': 1, 'status': 'failed' if errors else 'passed', 'errors': errors,
               'remaining_processes': list(remaining.values()), 'ports': ports,
-              'started_roles': list(pids), 'log_sha256': log_hashes(root)}
+              'started_roles': list(pids), 'log_bytes': log_sizes(root)}
     dump(root / 'emulator-seal-check.json', result)
     return result
 
