@@ -53,6 +53,8 @@ class VideoProtection {
     std::atomic<std::int64_t> desired_video_target_bps_{0};
     std::atomic<unsigned> loss_basis_points_{0};
     std::atomic<unsigned> recent_gap_packets_{0};
+    Clock::time_point gap_evidence_at_{}, gap_decay_at_{}, pending_gap_at_{};
+    unsigned pending_gap_ = 0;
     mutable std::atomic<bool> protection_limited_{false};
 
     struct SentPacket {
@@ -68,6 +70,58 @@ class VideoProtection {
     std::array<SentPacket, sent_history_size> sent_history_{};
     std::atomic<std::uint64_t> generated_bytes_{0}, encoded_bytes_{0};
     std::atomic<unsigned> queue_delay_ms_{0};
+
+    void clear_gap_memory() {
+        recent_gap_packets_.store(0, std::memory_order_relaxed);
+        gap_evidence_at_ = gap_decay_at_ = pending_gap_at_ = Clock::time_point{};
+        pending_gap_ = 0;
+    }
+
+    void remember_gap(const VideoFecRate::Sample &sample, unsigned loss,
+                      bool congested, Clock::time_point now) {
+        if (!sample.has_video) {
+            clear_gap_memory();
+            return;
+        }
+        auto held = recent_gap_packets_.load(std::memory_order_relaxed);
+        const auto gap = std::min(254u, sample.longest_gap_packets);
+        // A normal independent-loss run must not become an additional,
+        // self-refreshing burst budget. A union bound across the largest
+        // correlatable receive range uses the existing ordinary failure target,
+        // not a threshold chosen for particular burst sizes or replay seeds.
+        long double random_run_bound = sent_history_size;
+        for (unsigned i = 0; i < gap; ++i) random_run_bound *= loss / 10000.0L;
+        const bool burst_evidence = gap != 0 && random_run_bound <=
+            VideoFecBlocks::ordinary_failure_ppm / 1000000.0L;
+        const bool failed = sample.unrecovered_basis_points || sample.timed_out_frames;
+        if (!congested) {
+            unsigned confirmed = 0;
+            if (burst_evidence) {
+                const bool repeated = pending_gap_ && now - pending_gap_at_ <= std::chrono::seconds(3);
+                if (failed || held || repeated) confirmed = gap;
+                pending_gap_ = gap;
+                pending_gap_at_ = now;
+            }
+            // Sequence gaps and final frame timeout events can be settled in
+            // adjacent reports. Correlate only within the feedback freshness
+            // horizon, never attach an old gap to an unrelated later timeout.
+            if (failed && pending_gap_ && now - pending_gap_at_ <= std::chrono::milliseconds(500))
+                confirmed = std::max(confirmed, pending_gap_);
+            if (confirmed && confirmed >= held) {
+                held = confirmed;
+                gap_evidence_at_ = gap_decay_at_ = now;
+            }
+        }
+        if (held && now - gap_evidence_at_ >= std::chrono::seconds(3) &&
+            now - gap_decay_at_ >= std::chrono::milliseconds(500)) {
+            // One isolated observation has a finite lifetime. Congestion never
+            // renews it; the independent rate controller withdraws send credits.
+            held -= std::max(1u, held / 5);
+            gap_decay_at_ = now;
+        }
+        if (pending_gap_ && now - pending_gap_at_ > std::chrono::seconds(3)) pending_gap_ = 0;
+        recent_gap_packets_.store(held, std::memory_order_relaxed);
+    }
 
     int fec(Level level, bool key) const {
         if (level == Level::normal) return base_fec_;
@@ -186,10 +240,9 @@ public:
         auto decision = rate_->update(observed, now);
         fec_send_rate_bps_.store(enabled_ ? decision.fec_send_rate_bps : 0, std::memory_order_relaxed);
         desired_video_target_bps_.store(decision.video_target_bps, std::memory_order_relaxed);
-        loss_basis_points_.store(std::min(10000u, smooth + smooth / 5), std::memory_order_relaxed);
-        recent_gap_packets_.store((sample.unrecovered_basis_points || sample.timed_out_frames)
-            ? std::min(254u, std::max(sample.longest_gap_packets, sample.timed_out_frames ? 1u : 0u))
-            : 0u, std::memory_order_relaxed);
+        const auto planning_loss = std::min(10000u, smooth + smooth / 5);
+        loss_basis_points_.store(planning_loss, std::memory_order_relaxed);
+        remember_gap(sample, planning_loss, decision.congested, now);
         return decision;
     }
 
@@ -376,7 +429,7 @@ public:
             planned_extra_bp_.store(0, std::memory_order_relaxed);
             fec_send_rate_bps_.store(0, std::memory_order_relaxed);
             desired_video_target_bps_.store(static_cast<std::int64_t>(requested) * 1000, std::memory_order_relaxed);
-            recent_gap_packets_.store(0, std::memory_order_relaxed);
+            clear_gap_memory();
             loss_basis_points_.store(0, std::memory_order_relaxed);
         }
         return accepted;
@@ -396,6 +449,7 @@ public:
             if (now - last_path_update_ >= std::chrono::milliseconds(500) &&
                 now - last_expiry_update_ >= std::chrono::milliseconds(100)) {
                 last_expiry_update_ = now;
+                clear_gap_memory();
                 const auto expired = rate_->update(VideoFecRate::Sample{}, now);
                 const auto previous_fec = fec_send_rate_bps_.load(std::memory_order_relaxed);
                 const auto withdrawing_fec = now - last_path_update_ >= std::chrono::seconds(2) ? 0 : previous_fec * 4 / 5;
@@ -405,7 +459,7 @@ public:
                     modern_feedback_ = false;
                     planned_extra_bp_.store(0, std::memory_order_relaxed);
                     loss_basis_points_.store(0, std::memory_order_relaxed);
-                    recent_gap_packets_.store(0, std::memory_order_relaxed);
+                    clear_gap_memory();
                     active_.store(Level::normal);
                     desired_.store(Level::normal);
                 }

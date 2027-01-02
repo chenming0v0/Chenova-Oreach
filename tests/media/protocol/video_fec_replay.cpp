@@ -96,6 +96,7 @@ Layout layout_for(unsigned packets, unsigned percent, unsigned minimum_parity) {
 struct Stage {
     unsigned windows = 0;
     unsigned modeled_frames = 0;
+    unsigned injected_burst_frames = 0, injected_burst_failed_frames = 0;
     std::uint64_t legacy_failures = 0, adaptive_failures = 0;
     std::uint64_t legacy_parity_packets = 0, adaptive_parity_packets = 0;
     std::uint64_t video_bytes = 0, base_bytes = 0, extra_bytes = 0, received_bytes = 0;
@@ -121,6 +122,7 @@ struct Outcome {
     std::int64_t max_adaptive_queue_ms = 0;
     std::uint64_t injected_burst_packets = 0;
     unsigned injected_burst_frames = 0;
+    unsigned injected_burst_failed_frames = 0;
     unsigned longest_injected_gap = 0;
     std::uint64_t extra_recovered_blocks = 0;
 };
@@ -491,7 +493,15 @@ Outcome replay_conserved(const Scenario& scenario) {
             ++stage.modeled_frames;
             result.injected_burst_packets += new_frame.injected_burst_packets;
             result.extra_recovered_blocks += new_frame.extra_recovered_blocks;
-            result.injected_burst_frames += new_frame.injected_burst_packets != 0;
+            // Count recovery only for frames whose forced data gap actually
+            // reached the serviced path, not just scheduled burst timestamps.
+            if (new_frame.injected_burst_packets != 0) {
+                ++result.injected_burst_frames;
+                ++stage.injected_burst_frames;
+                const bool failed = new_frame.failed_blocks != 0;
+                result.injected_burst_failed_frames += failed;
+                stage.injected_burst_failed_frames += failed;
+            }
             result.longest_injected_gap = std::max(result.longest_injected_gap,
                                                   new_frame.injected_burst_packets);
             old_failed_frames += old_frame.failed_blocks != 0;
@@ -596,6 +606,7 @@ int main() {
               << "isolated cases use 50ms rate credits and capacity-serialized 50ms deadline drops without permanent queue debt\n"
               << "token credits are charged when optional parity is selected/admitted, not as a socket-success claim\n"
               << "modeled timed_out_frames means unrecovered frames within the synthetic sender 50ms window\n"
+              << "burst_recovery counts only frames with actually injected gaps; final 240..300s serial burst recovery must be >=90%\n"
               << "isolated RTT is a synthetic proxy (36ms + twice modeled sender serialization delay), not network telemetry\n"
               << "legacy target derating is modelled; both use same base loss stream plus load-dependent queue drops\n"
               << "scenario,observed_data_loss_pct,legacy_unrecovered_frames,adaptive_unrecovered_frames,"
@@ -604,7 +615,9 @@ int main() {
                  "adaptive_target_min_bps,adaptive_target_end_bps,actual_video_mean_bps,base_fec_mean_bps,"
                  "extra_fec_mean_bps,received_mean_bps,legacy_failures,adaptive_failures,legacy_unrecovered_pct,"
                  "adaptive_unrecovered_pct,legacy_parity_packets,adaptive_parity_packets,"
-                 "peak_extra_allowance_bps,max_model_queue_ms\n";
+                 "peak_extra_allowance_bps,max_model_queue_ms\n"
+              << "burst_recovery_columns:burst_recovery,scenario,begin_s,end_s,injected_frames,"
+                 "unrecovered_injected_frames,recovered_injected_pct\n";
     std::array<Outcome, scenarios.size()> results{};
     unsigned scenario_index = 0;
     for (const auto& scenario : scenarios) {
@@ -637,6 +650,14 @@ int main() {
                       << ',' << (stage.windows ? 100.0 * stage.adaptive_failures / (stage.windows * frames_per_window) : 0.0)
                       << ',' << stage.legacy_parity_packets << ',' << stage.adaptive_parity_packets
                       << ',' << stage.peak_extra_allowance_bps << ',' << stage.max_queue_ms << '\n';
+            if (scenario.conserved_path && scenario.burst_packets) {
+                const auto recovered = stage.injected_burst_frames - stage.injected_burst_failed_frames;
+                std::cout << "burst_recovery," << scenario.name << ',' << begin_seconds[i] << ','
+                          << end_seconds[i] << ',' << stage.injected_burst_frames << ','
+                          << stage.injected_burst_failed_frames << ',' << std::fixed << std::setprecision(2)
+                          << (stage.injected_burst_frames ? 100.0 * recovered / stage.injected_burst_frames : 0.0)
+                          << '\n';
+            }
         }
     }
     bool passed = true;
@@ -679,7 +700,9 @@ int main() {
             std::cout << "burst_comparison," << scenario.name << ",random_adaptive_failures,"
                       << random.adaptive_failed_frames << ",burst_adaptive_failures,"
                       << result.adaptive_failed_frames << ",injected_packets," << result.injected_burst_packets
-                      << ",longest_injected_gap," << result.longest_injected_gap << std::endl;
+                      << ",longest_injected_gap," << result.longest_injected_gap
+                      << ",injected_frames," << result.injected_burst_frames
+                      << ",unrecovered_injected_frames," << result.injected_burst_failed_frames << std::endl;
             if (result.min_adaptive_video_bps != requested_video_bps)
                 fail("sufficient-capacity serial burst changed the 10Mbps video target");
             if (result.extra_recovered_blocks == 0)
@@ -687,7 +710,16 @@ int main() {
             for (const auto& stage : result.stages) {
                 if (stage.extra_bytes == 0)
                     fail("serial burst stage did not admit additional FEC");
+                if (stage.injected_burst_frames != stage.windows / 10)
+                    fail("serial burst stage lacks one actually injected burst frame per second");
             }
+            // Periodic gaps must retain useful protection between reports.
+            // Use the final stable minute, excluding initial learning, and an
+            // absolute recovery requirement rather than a seed-specific baseline.
+            const auto& steady = result.stages.back();
+            if (steady.injected_burst_frames == 0 ||
+                steady.injected_burst_failed_frames * 100u > steady.injected_burst_frames * 10u)
+                fail("steady serial burst recovery is below 90% of actually injected frames");
             continue;
         }
         if (result.stages[0].data_packets == 0 || result.stages[0].extra_bytes == 0)

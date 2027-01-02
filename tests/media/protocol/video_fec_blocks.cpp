@@ -4,6 +4,23 @@
 #include <algorithm>
 #include <cassert>
 #include <initializer_list>
+#include <cmath>
+
+// Independent finite-binomial sum checks the burst + background-loss model;
+// it deliberately does not call the production probability implementation.
+static long double burst_failure(unsigned k, unsigned r, unsigned loss, unsigned burst) {
+    if (r < burst) return 1;
+    const auto trials = k + r - burst;
+    const auto p = loss / 10000.0L;
+    const auto q = 1 - p;
+    auto term = std::pow(q, trials);
+    long double tail = 0;
+    for (unsigned lost = 0; lost <= trials; ++lost) {
+        if (lost + burst > r) tail += term;
+        if (lost < trials) term *= (trials - lost) * p / ((lost + 1) * q);
+    }
+    return tail;
+}
 
 int main() {
     using Blocks = oreach::VideoFecBlocks;
@@ -194,6 +211,37 @@ int main() {
     const auto default_floor = Blocks::frame_plan(20 * packet_bytes, packet_bytes, 0, false, 0);
     assert(zero_floor.valid() && zero_floor.target_met && zero_floor.percentage == 0);
     assert(default_floor.valid() && default_floor.target_met && default_floor.percentage == zero_floor.percentage);
+
+    // A fixed erasure burst consumes parity before random losses on every
+    // remaining data/parity shard. Verify the probability bound and minimal R,
+    // including cache reuse after changing only burst size or frame priority.
+    for (const unsigned k : {20u, 50u}) {
+        for (const unsigned burst : {0u, 4u, 8u, 16u}) {
+            for (const bool key : {false, true}) {
+                const auto r = Blocks::required_parity(k, 1050, key, burst);
+                const auto target = (key ? Blocks::key_frame_failure_ppm :
+                    Blocks::ordinary_failure_ppm) / 1000000.0L;
+                assert(k + r <= 255 && r >= burst);
+                assert(burst_failure(k, r, 1050, burst) <= target);
+                if (r) assert(burst_failure(k, r - 1, 1050, burst) > target);
+                if (burst) assert(r > burst && r > Blocks::required_parity(k, 1050, key));
+                const auto plan = Blocks::frame_plan(k * packet_bytes, packet_bytes, 1050,
+                                                     key, 20, 2, burst);
+                assert(plan.valid() && plan.target_met);
+                for (unsigned i = 0; i < plan.blocks.count; ++i) {
+                    const auto block_k = plan.blocks.data_packets[i];
+                    const auto parity = std::max(2u, (block_k * plan.percentage + 99u) / 100u);
+                    assert(block_k + parity <= 255);
+                    assert(burst_failure(block_k, parity, 1050, burst) <= target);
+                }
+            }
+        }
+    }
+    // A legal percentage ceiling cannot disguise an impossible burst budget.
+    const auto impossible_burst = Blocks::frame_plan(20 * packet_bytes, packet_bytes,
+                                                      1050, false, 20, 2, 254);
+    assert(impossible_burst.valid() && !impossible_burst.target_met && impossible_burst.percentage == 200);
+    assert(Blocks::required_parity(20, 1050, false) == 9); // burst cache key reset
 
     // Disabled feedback/base protection stays at the legacy zero percentage.
     const oreach::VideoProtection disabled(6000, 0, false);

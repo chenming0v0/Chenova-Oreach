@@ -41,6 +41,10 @@ void capture(safe::mail_t mailbox,config_t config,stream::session_t *channel){
     require(buffer&&meta,-27,10,"Video bridge allocation failed");
     auto refs=util::fail_guard([&]{env->DeleteLocalRef(buffer);env->DeleteLocalRef(meta);});
     bool need_idr=true;uint64_t index=0;int64_t last_pts=-1;
+    int64_t timestamp_anchor_pts=-1;
+    int64_t timestamp_previous_pts=-1;
+    auto timestamp_anchor=std::chrono::steady_clock::time_point{};
+    auto last_output_at=std::chrono::steady_clock::time_point{};
     auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
     env->CallVoidMethod(h->bridge,sync);env.check();
     while(!shutdown->peek()&&!h->interrupted){
@@ -72,7 +76,19 @@ void capture(safe::mail_t mailbox,config_t config,stream::session_t *channel){
       std::vector<uint8_t> bytes(storage.begin(),storage.begin()+length);
       auto packet=std::make_unique<packet_raw_generic>(std::move(bytes),++index,key);
       packet->channel_data=channel;
-      packet->frame_timestamp=std::chrono::steady_clock::time_point(std::chrono::microseconds(values[0]));
+      // MediaCodec PTS may be 0-based or use boottime. Preserve its frame spacing
+      // relative to a steady-clock anchor, and re-anchor after pauses/jumps.
+      const auto output_at=std::chrono::steady_clock::now();
+      if(timestamp_anchor_pts<0 ||
+         (timestamp_previous_pts>=0 && values[0]-timestamp_previous_pts>500000) ||
+         (last_output_at!=std::chrono::steady_clock::time_point{} && output_at-last_output_at>std::chrono::milliseconds(500))){
+        timestamp_anchor_pts=values[0];timestamp_anchor=output_at;
+      }
+      auto frame_timestamp=timestamp_anchor+std::chrono::microseconds(values[0]-timestamp_anchor_pts);
+      if(frame_timestamp>output_at){timestamp_anchor_pts=values[0];timestamp_anchor=output_at;frame_timestamp=output_at;}
+      timestamp_previous_pts=values[0];
+      last_output_at=output_at;
+      packet->frame_timestamp=frame_timestamp;
       packets->raise(std::move(packet));if((h->video_frames.fetch_add(1)+1)%30==0)h->statistics();
     }
   }catch(const Failure &e){h->report(e.code,e.stage,e.what());shutdown->raise(true);h->stop_request("failed");}

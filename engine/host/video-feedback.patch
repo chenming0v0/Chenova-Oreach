@@ -60,7 +60,7 @@
 +    uint32_t oreach_feedback_sequence = 0;
 +    std::chrono::steady_clock::time_point oreach_feedback_received_at {};
      // Sender-only pacing state belongs to the stream, not the broadcast thread.
-@@ -1199,2 +1203,44 @@
+@@ -1199,2 +1203,49 @@
    void controlBroadcastThread(control_server_t *server) {
 +    // 0x5500..0x5504 are occupied by upstream Sunshine extensions.
 +    constexpr uint16_t oreach_feedback_ptype = 0x5505;
@@ -78,10 +78,15 @@
 +        report.last_sequence, report.window_us);
 +      oreach::VideoFecRate::Sample sample {};
 +      sample.observed_at = now;
-+      sample.sent_bps = static_cast<int64_t>(sent.accepted_bytes * 8000000ull / report.window_us);
-+      sample.video_sent_bps = static_cast<int64_t>(sent.accepted_data_bytes * 8000000ull / report.window_us);
-+      sample.base_fec_bps = static_cast<int64_t>(sent.accepted_base_parity_bytes * 8000000ull / report.window_us);
-+      sample.received_bps = static_cast<int64_t>(static_cast<uint64_t>(report.received_bytes) * 8000000ull / report.window_us);
++      // The receiver window uses its own monotonic clock and may start after
++      // a leading gap's sent sequence. Normalize both ends to the broader span
++      // without comparing clock epochs; cap that span as well as the report.
++      const auto rate_window_us = std::max<uint64_t>(report.window_us, sent.send_span_us);
++      if (rate_window_us == 0) return;
++      sample.sent_bps = static_cast<int64_t>(sent.accepted_bytes * 8000000ull / rate_window_us);
++      sample.video_sent_bps = static_cast<int64_t>(sent.accepted_data_bytes * 8000000ull / rate_window_us);
++      sample.base_fec_bps = static_cast<int64_t>(sent.accepted_base_parity_bytes * 8000000ull / rate_window_us);
++      sample.received_bps = static_cast<int64_t>(static_cast<uint64_t>(report.received_bytes) * 8000000ull / rate_window_us);
 +      sample.rtt_ms = report.has_round_trip ? report.round_trip_ms : 0;
 +      sample.loss_basis_points = report.expected_packets ?
 +        static_cast<unsigned>(static_cast<uint64_t>(report.missing_packets) * 10000 / report.expected_packets) : 0;
@@ -95,7 +100,7 @@
 +      sample.valid_feedback = report.has_sequence_range && sent.complete &&
 +        report.expected_packets == covered_packets &&
 +        sent.last_sent_at <= now && now - sent.last_sent_at <= std::chrono::seconds(1) &&
-+        sent.send_span_us <= report.window_us &&
++        rate_window_us <= 500000u &&
 +        report.window_us >= 50000 && report.window_us <= 500000;
 +      if (!sample.valid_feedback) return;
 +      session->oreach_feedback_seen = true;

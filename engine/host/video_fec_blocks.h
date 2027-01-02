@@ -102,13 +102,16 @@ public:
         return result;
     }
 
-    // Find the smallest parity count R for which P[Binomial(K+R,p) > R]
-    // meets the selected block failure target. The probability is evaluated in
+    // Find the smallest parity count R for which a certain burst B plus
+    // independent losses on K+R-B remaining shards meets the failure target.
+    // With B=0 this is P[Binomial(K+R,p) > R]. Probability is evaluated in
     // log space; binary search avoids the much costlier R-by-R candidate scan.
     // If no legal R can meet the target, return the largest representable R.
-    static unsigned required_parity(unsigned data_packets, unsigned loss_basis_points, bool key_frame) {
+    static unsigned required_parity(unsigned data_packets, unsigned loss_basis_points, bool key_frame,
+                                    unsigned burst_packets = 0) {
         if (data_packets == 0 || data_packets > max_shards_per_block) return 0;
-        return required_info(data_packets, std::min(loss_basis_points, 10000u), key_frame).parity;
+        return required_info(data_packets, std::min(loss_basis_points, 10000u), key_frame,
+                             std::min(burst_packets, max_shards_per_block)).parity;
     }
 
     // Convert an exact block R/K ratio to the smallest whole-percent field that
@@ -126,8 +129,10 @@ public:
     // Select a whole-frame percentage against the actual percentage-dependent
     // block layout and min-parity rule. Rates/extra-send budgets remain the
     // caller's responsibility. minimum_recovery_parity is an additional
-    // measured-burst safety floor for every block; it does not alter p or the
-    // wire layout's negotiated minimum. If either target is unreachable,
+    // measured-burst erasure budget for every block. The remaining shards must
+    // still meet the random-loss target; taking max(random parity, burst) would
+    // leave no margin for lost parity or additional data loss during a burst.
+    // It does not alter p or the wire layout's negotiated minimum. If unreachable,
     // return the highest legal percentage with target_met=false.
     static FramePlan frame_plan(std::size_t payload_bytes, std::size_t blocksize,
                                 unsigned loss_basis_points, bool key_frame,
@@ -150,8 +155,9 @@ public:
                 const unsigned max_parity = max_shards_per_block - k;
                 const unsigned parity = percentage == 0 ? 0u : std::min(max_parity, std::max(
                     minimum_parity_packets, (k * percentage + 99u) / 100u));
-                const auto required = required_info(k, std::min(loss_basis_points, 10000u), key_frame);
-                if (parity < required.parity || parity < minimum_recovery_parity || !required.possible) met = false;
+                const auto required = required_info(k, std::min(loss_basis_points, 10000u), key_frame,
+                    std::min(minimum_recovery_parity, max_shards_per_block));
+                if (parity < required.parity || !required.possible) met = false;
             }
             best = {blocks, percentage, met};
             if (met) return best;
@@ -161,27 +167,29 @@ public:
 
 private:
     struct RequiredInfo { unsigned parity = 0; bool possible = false; };
-    struct CacheEntry { unsigned loss = 0; RequiredInfo result{}; bool valid = false; };
+    struct CacheEntry { unsigned loss = 0, burst = 0; RequiredInfo result{}; bool valid = false; };
 
-    static RequiredInfo required_info(unsigned data_packets, unsigned loss, bool key_frame) {
+    static RequiredInfo required_info(unsigned data_packets, unsigned loss, bool key_frame,
+                                      unsigned burst_packets = 0) {
         static thread_local std::array<CacheEntry, 512> cache{};
         auto &entry = cache[data_packets * 2 + (key_frame ? 1u : 0u)];
-        if (entry.valid && entry.loss == loss) return entry.result;
+        if (entry.valid && entry.loss == loss && entry.burst == burst_packets) return entry.result;
         RequiredInfo result;
-        result.parity = calculate_parity(data_packets, loss, key_frame, result.possible);
-        entry = {loss, result, true};
+        result.parity = calculate_parity(data_packets, loss, key_frame, burst_packets, result.possible);
+        entry = {loss, burst_packets, result, true};
         return result;
     }
 
-    static unsigned calculate_parity(unsigned data_packets, unsigned loss, bool key_frame, bool &possible) {
+    static unsigned calculate_parity(unsigned data_packets, unsigned loss, bool key_frame,
+                                     unsigned burst_packets, bool &possible) {
         const unsigned target_ppm = key_frame ? key_frame_failure_ppm : ordinary_failure_ppm;
         const unsigned max_parity = max_shards_per_block - data_packets;
         if (max_parity == 0) {
-            possible = loss == 0;
+            possible = loss == 0 && burst_packets == 0;
             return 0;
         }
         const long double target = target_ppm / 1000000.0L;
-        if (tail_probability(data_packets, max_parity, loss) > target) {
+        if (tail_probability(data_packets, max_parity, loss, burst_packets) > target) {
             possible = false;
             return max_parity;
         }
@@ -190,16 +198,21 @@ private:
         unsigned low = 0, high = max_parity;
         while (low < high) {
             const unsigned middle = low + (high - low) / 2;
-            if (tail_probability(data_packets, middle, loss) <= target) high = middle;
+            if (tail_probability(data_packets, middle, loss, burst_packets) <= target) high = middle;
             else low = middle + 1;
         }
         return low;
     }
 
-    static long double tail_probability(unsigned data_packets, unsigned parity_packets, unsigned loss_basis_points) {
+    static long double tail_probability(unsigned data_packets, unsigned parity_packets,
+                                         unsigned loss_basis_points, unsigned burst_packets) {
+        if (parity_packets < burst_packets) return 1.0L;
         if (parity_packets == 0) return 1.0L - std::pow(1.0L - loss_basis_points / 10000.0L, data_packets);
-        const unsigned trials = data_packets + parity_packets;
-        const unsigned first = parity_packets + 1;
+        // B certain erasures plus independent loss on the remaining N-B
+        // shards: failure iff Binomial(N-B,p) > R-B. This also covers a burst
+        // that erased parity rather than data without counting it twice.
+        const unsigned trials = data_packets + parity_packets - burst_packets;
+        const unsigned first = parity_packets - burst_packets + 1;
         const long double p = loss_basis_points / 10000.0L;
         const long double q = 1.0L - p;
         if (p >= 1.0L) return 1.0L;

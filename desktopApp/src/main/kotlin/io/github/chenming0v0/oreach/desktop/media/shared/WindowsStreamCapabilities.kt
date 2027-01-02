@@ -60,7 +60,7 @@ internal object WindowsStreamCapabilities {
         return StreamConfigurationCapability(
             modes = evidence, minBitrateKbps = StreamConfigurationPolicy.minBitrateKbps,
             maxBitrateKbps = StreamConfigurationPolicy.maxBitrateKbps,
-            bitrateSource = "产品网络预算策略；Sunshine 编码目标另按 FEC、音频及开销计算",
+            bitrateSource = "产品视频编码目标策略；FEC、音频及传输开销另计",
             canConfigureNextStart = true, canChangeCurrent = false,
             reason = "按当前连接与本机能力核验，重新连接后可应用新配置",
         )

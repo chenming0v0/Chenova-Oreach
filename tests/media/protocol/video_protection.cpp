@@ -1,11 +1,139 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "../../../engine/host/video_protection.h"
 #include <cassert>
+#include <initializer_list>
 
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
+static oreach::VideoFecRate::Sample path_sample(Clock::time_point at, unsigned gap = 0,
+                                               bool failed = false) {
+    oreach::VideoFecRate::Sample out;
+    out.observed_at = at;
+    out.sent_bps = 12'000'000;
+    out.received_bps = 10'740'000;
+    out.video_sent_bps = 10'000'000;
+    out.base_fec_bps = 2'000'000;
+    out.rtt_ms = 36;
+    out.loss_basis_points = 1050;
+    out.longest_gap_packets = gap;
+    out.timed_out_frames = failed ? 1 : 0;
+    out.has_video = out.valid_feedback = true;
+    return out;
+}
+
+static int selected(oreach::VideoProtection &protection) {
+    return protection.percentage(false, 20, 2, 20'000, 1000, 1000);
+}
+
+static void bounded_burst_memory() {
+    const Clock::time_point start{};
+    oreach::VideoProtection protection(10'000, 20, true, start);
+    protection.update_path(path_sample(start), start);
+    const auto random_plan = selected(protection);
+    protection.update_path(path_sample(start + 100ms, 16, true), start + 100ms);
+    const auto burst_plan = selected(protection);
+    assert(burst_plan > random_plan);
+    for (int i = 2; i <= 29; ++i) {
+        const auto now = start + i * 100ms;
+        protection.update_path(path_sample(now), now);
+        assert(selected(protection) == burst_plan);
+    }
+    // A successfully recovered repeat is evidence that the burst path persists.
+    protection.update_path(path_sample(start + 3s, 16), start + 3s);
+    for (int i = 31; i <= 59; ++i) {
+        const auto now = start + i * 100ms;
+        protection.update_path(path_sample(now), now);
+        assert(selected(protection) == burst_plan);
+    }
+    // No recurring burst evidence: decay all the way back to the random plan.
+    int previous = burst_plan;
+    for (int i = 60; i <= 200; ++i) {
+        const auto now = start + i * 100ms;
+        protection.update_path(path_sample(now), now);
+        const auto current = selected(protection);
+        assert(current <= previous);
+        previous = current;
+    }
+    assert(previous == random_plan);
+    // Common independent-loss gaps must not become an extra burst reserve.
+    for (int i = 201; i <= 240; ++i) {
+        const auto now = start + i * 100ms;
+        protection.update_path(path_sample(now, 2, true), now);
+        assert(selected(protection) == random_plan);
+    }
+}
+
+static void adjacent_gap_and_timeout() {
+    const Clock::time_point start{};
+    oreach::VideoProtection protection(10'000, 20, true, start);
+    protection.update_path(path_sample(start), start);
+    const auto random_plan = selected(protection);
+    protection.update_path(path_sample(start + 100ms, 16), start + 100ms);
+    assert(selected(protection) == random_plan); // evidence waits for failure/repeat
+    protection.update_path(path_sample(start + 200ms, 0, true), start + 200ms);
+    assert(selected(protection) > random_plan);
+
+    oreach::VideoProtection unrelated(10'000, 20, true, start);
+    unrelated.update_path(path_sample(start, 16), start);
+    unrelated.update_path(path_sample(start + 600ms, 0, true), start + 600ms);
+    assert(selected(unrelated) == random_plan); // old gap is not this timeout
+    unrelated.update_path(path_sample(start + 1s, 16), start + 1s);
+    assert(selected(unrelated) > random_plan); // repeated long gap needs no failure
+}
+
+static void burst_resets_and_sender_limits() {
+    const Clock::time_point start{};
+    for (const unsigned reset : {0u, 1u, 2u}) {
+        oreach::VideoProtection protection(10'000, 20, true, start);
+        protection.update_path(path_sample(start, 16, true), start);
+        const auto burst_plan = selected(protection);
+        assert(burst_plan > 20);
+        // Learning a burst does not bypass the sender's optional-packet budget.
+        const auto limited = protection.percentage(false, 20, 2, 20'000, 1000, 0);
+        assert(limited == 20 && protection.protection_limited());
+        if (reset == 0) {
+            protection.manual(10'000, [](int kbps) { return kbps; });
+        } else if (reset == 1) {
+            auto idle = path_sample(start + 100ms);
+            idle.has_video = false;
+            protection.update_path(idle, start + 100ms);
+        } else {
+            protection.tune([](int kbps) { return kbps; }, start + 600ms);
+        }
+        assert(selected(protection) < burst_plan);
+    }
+    // Pressure withdraws allowance, not a magically unlimited burst reservation.
+    oreach::VideoProtection congested(10'000, 20, true, start);
+    congested.update_path(path_sample(start, 16, true), start);
+    // The production sender runs percentage() between feedback reports; this
+    // publishes the retained block requirement consumed by the rate controller.
+    // Without that step, later success-only samples advertise no demand at all.
+    selected(congested);
+    for (int i = 1; i <= 10; ++i) {
+        const auto now = start + i * 100ms;
+        const auto sent = 12'000'000 + congested.fec_send_rate_bps();
+        auto sample = path_sample(now);
+        sample.sent_bps = sent;
+        sample.received_bps = sent * 895 / 1000;
+        congested.update_path(sample, now);
+        selected(congested);
+    }
+    const auto allowance = congested.fec_send_rate_bps();
+    assert(allowance > 0);
+    auto pressure = path_sample(start + 1100ms, 16, true);
+    pressure.queue_delay_ms = 70;
+    pressure.rtt_ms = 110;
+    pressure.received_bps = 8'000'000;
+    const auto decision = congested.update_path(pressure, start + 1100ms);
+    assert(decision.congested && decision.fec_send_rate_bps <= allowance);
+    assert(decision.video_target_bps == 10'000'000);
+}
+
 int main() {
+    bounded_burst_memory();
+    adjacent_gap_and_timeout();
+    burst_resets_and_sender_limits();
     const Clock::time_point start{};
     oreach::VideoProtection protection(10'000, 20, true, start);
     int encoder_calls = 0;

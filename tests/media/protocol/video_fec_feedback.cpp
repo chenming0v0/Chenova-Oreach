@@ -230,6 +230,9 @@ void invalid_fields_and_boundaries() {
 
     // Full-width counters must not overflow expected-received consistency.
     auto limits = valid;
+    // Exercise the inclusive window ceiling together with a maximum continuous
+    // loss run through the actual wire round trip below.
+    limits.window_us = 2000000;
     limits.expected_packets = std::numeric_limits<std::uint32_t>::max();
     limits.received_packets = 0;
     limits.missing_packets = limits.expected_packets;

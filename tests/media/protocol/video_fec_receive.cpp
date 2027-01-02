@@ -154,6 +154,31 @@ int main() {
     assert(report.expected_packets == 1 && report.received_packets == 1);
     assert(report.received_bytes == 30);
 
+    // A sequence hole spanning report boundaries across uint16 wrap is charged
+    // exactly once, when a later packet closes the observable interval.
+    auto wrapped_reports = std::make_unique<VideoReceiveStatistics>();
+    wrapped_reports->receive(65'534, 10, 10'000'000);
+    report = wrapped_reports->take_report(10'200'000);
+    assert(report.valid && report.has_sequence_range);
+    assert(report.report_sequence == 1);
+    assert(report.first_sequence == 65'534 && report.last_sequence == 65'534);
+    assert(report.expected_packets == 1 && report.received_packets == 1);
+    assert(report.missing_packets == 0 && report.received_bytes == 10);
+
+    wrapped_reports->receive(0, 30, 10'200'000); // 65'535 was lost across the boundary
+    wrapped_reports->receive(1, 40, 10'300'000);
+    report = wrapped_reports->take_report(10'500'000);
+    assert(report.valid && report.has_sequence_range);
+    assert(report.report_sequence == 2);
+    assert(report.first_sequence == 65'535 && report.last_sequence == 1);
+    assert(report.expected_packets == 3 && report.received_packets == 2);
+    assert(report.missing_packets == 1 && report.received_bytes == 70);
+    report = wrapped_reports->take_report(10'700'000);
+    assert(report.valid && report.report_sequence == 3);
+    assert(!report.has_sequence_range);
+    assert(report.expected_packets == 0 && report.received_packets == 0);
+    assert(report.missing_packets == 0 && report.received_bytes == 0);
+
     // A long polling outage invalidates and advances the observed watermark;
     // the next report must contain only packets received after that boundary.
     auto idle = std::make_unique<VideoReceiveStatistics>();
