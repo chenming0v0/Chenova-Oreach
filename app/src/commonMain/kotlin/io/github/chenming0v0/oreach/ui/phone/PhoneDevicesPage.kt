@@ -74,7 +74,7 @@ fun PhoneDevicesPage(state: PhoneUiState, enterFromDetail: Boolean = false) {
                     DialogLink("清除") { state.deviceQuery = "" }
                 }
             }
-            val list = state.searchDevices(state.deviceQuery, all).filter(state::matchFilter).sortedByDescending { it.local }
+            val list = state.searchDevices(state.deviceQuery, all).filter(state::matchFilter)
             if (list.isEmpty()) {
                 PText(
                     if (state.deviceQuery.isEmpty()) "“$filterLabel”下暂时没有设备" else "“$filterLabel”下没有匹配的设备",
@@ -87,8 +87,8 @@ fun PhoneDevicesPage(state: PhoneUiState, enterFromDetail: Boolean = false) {
                 val online = list.filter { it.online }
                 val offline = list.filterNot { it.online }
                 val onlineExpanded = state.collapsed["online"] != true
-                val firstOnline = online.firstOrNull { !it.local }?.takeIf { onlineExpanded }
-                val firstOffline = offline.firstOrNull { !it.local }?.takeUnless { state.collapsed["offline"] == true }
+                val firstOnline = online.firstOrNull()?.takeIf { onlineExpanded }
+                val firstOffline = offline.firstOrNull()?.takeUnless { state.collapsed["offline"] == true }
                 val guideId = (firstOnline ?: firstOffline)?.id
                 val offlineIndex = when {
                     online.isEmpty() -> 1
@@ -112,7 +112,7 @@ private fun deviceReturnEntry(index: Int, enterFromDetail: Boolean): Modifier {
 
 @Composable
 private fun EmptyDeviceHero(state: PhoneUiState, modifier: Modifier) {
-    val signedIn = state.identities().isNotEmpty()
+    val signedIn = state.identities().isNotEmpty() || state.tsLoggedIn
     BoxWithConstraints(modifier.fillMaxWidth().height(470.dp).clip(RoundedCornerShape(26.dp))) {
         val imageWidth = maxWidth
         PortraitThumb(Modifier.fillMaxSize().prototypeSlowZoom(), positionY = PrototypeCrop.empty)
@@ -129,24 +129,26 @@ private fun EmptyDeviceHero(state: PhoneUiState, modifier: Modifier) {
                 Modifier.fillMaxWidth().padding(start = 19.dp, end = 19.dp, top = 21.dp, bottom = 17.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                PText("还没有可控设备", PhoneType.dialogTitle.copy(fontSize = 20.sp, lineHeight = 27.sp,
+                PText(if (signedIn) "暂无其他设备" else "还没有可控设备", PhoneType.dialogTitle.copy(fontSize = 20.sp, lineHeight = 27.sp,
                     lineHeightStyle = phoneEmptyGlassLineHeight), Color.White, maxLines = 1)
                 Spacer(Modifier.height(8.dp))
                 PText(
-                    "登录后，你名下的设备会出现在这里。",
+                    if (signedIn) "在另一台设备上登录同一账号，就能在这里看到它。" else "登录后，你名下的设备会出现在这里。",
                     PhoneType.small.copy(lineHeight = 22.275.sp, lineHeightStyle = phoneEmptyGlassLineHeight),
                     Color.White.copy(alpha = 0.8f),
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(14.dp))
-                PhoneButton(
-                    "去登录",
-                    Modifier.fillMaxWidth().height(46.dp).then(if (!signedIn) Modifier.guide(GuideTargetIds.WELCOME_LOGIN) else Modifier),
-                    primary = false,
-                    background = Color.White,
-                    textColor = Color(0xFF0D1D55),
-                    onClick = { state.push(PhoneModal.LoginPick()) },
-                )
+                if (!signedIn) {
+                    Spacer(Modifier.height(14.dp))
+                    PhoneButton(
+                        "去登录",
+                        Modifier.fillMaxWidth().height(46.dp).guide(GuideTargetIds.WELCOME_LOGIN),
+                        primary = false,
+                        background = Color.White,
+                        textColor = Color(0xFF0D1D55),
+                        onClick = { state.push(PhoneModal.LoginPick()) },
+                    )
+                }
             }
         }
     }

@@ -330,7 +330,8 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         set(value) { if (!value) perform(UiAction.LogoutTailscale) else unsupported("请使用 Tailscale 授权动作") }
     val tsName get() = snapshot.tailscale.displayName
     val tsTailnet get() = if (snapshot.tailscale.reconnecting) "正在重连" else snapshot.tailscale.backendState
-    val tsMachine get() = snapshot.tailscale.selfName ?: snapshot.account.localDevice?.name.orEmpty()
+    val tsMachine get() = snapshot.tailscale.selfName?.let(::tailscaleDisplayName) ?: snapshot.account.localDevice?.name.orEmpty()
+    val tsMachineRaw get() = snapshot.tailscale.selfName.orEmpty()
     val servers: List<DesktopServer> get() = snapshot.desktopServers()
     var displayKey: String?
         get() = snapshot.account.pinnedIdentityId
@@ -504,7 +505,10 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             val name = devices.singleOrNull { key in it.memberKeys }?.name
                 ?: value.connection.selectedDevice?.takeIf { it.trustKey == key }?.name ?: old?.name ?: auth.peerDeviceId
             session = DesktopSession(name, key,
-                route?.let(::pathOf) ?: PathInfo(value.connection.activeRouteName.orEmpty(), "实际会话", "", emptyList(), false, ""),
+                route?.let(::pathOf) ?: PathInfo(
+                    value.connection.activeRouteName.orEmpty().let { if (auth.source == MediaAuthorizationSource.Tailscale) tailscaleDisplayName(it) else it },
+                    "实际会话", "", emptyList(), false, ""
+                ),
                 auth.routeId, value.connection.activePath?.contains("relay", true) == true, old?.start ?: value.nowMillis,
                 min = old?.min ?: false, volume = value.media.platform.volume, mode = value.mode, sessionId = auth.sessionId)
             // 授权时挂载媒体，进度弹窗留到真实首帧，避免首帧依赖挂载而死锁。
@@ -512,7 +516,8 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
             if (value.streaming) modals.filterIsInstance<ConnectModal>().filter { it.done }.forEach { dismiss(it) }
         } else {
             session = value.remotePendingConnection?.let { pending ->
-                val name = devices.singleOrNull { pending.device.trustKey in it.memberKeys }?.name ?: pending.device.name
+                val name = devices.singleOrNull { pending.device.trustKey in it.memberKeys }?.name
+                    ?: if (pending.device.profileId == TAILSCALE_IDENTITY) tailscaleDisplayName(pending.device.name) else pending.device.name
                 DesktopSession(name, pending.device.trustKey,
                     PathInfo("正在连接", "等待实际路径", "", emptyList(), false, ""), null, false,
                     pending.startedAt, mode = pending.mode)
@@ -542,12 +547,11 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
     }
     fun srcOk(key: String): Boolean = when { key == "official" -> officialLoggedIn; key == "ts" -> tsLoggedIn
         else -> servers.any { "server:${it.id}" == key && it.loggedIn } }
-    fun visibleDevices(): List<DesktopDevice> = devices.filter { row -> row.memberKeys.none { it in hiddenDevices } }
+    fun visibleDevices(): List<DesktopDevice> = devices.filterNot { row -> row.local || row.memberKeys.any { it in hiddenDevices } }
 
     /** 搜索只筛展示行；即使命中别名，仍返回整行及其真实主键。 */
     internal fun searchDevices(query: String): List<DesktopDevice> {
-        val visible = visibleDevices()
-        val rows = if (visible.isNotEmpty() && visible.none { it.local }) listOf(local) + visible else visible
+        val rows = visibleDevices()
         val text = query.trim()
         if (text.isEmpty()) return rows
         fun matches(value: String) = value.contains(text, ignoreCase = true)
@@ -556,7 +560,7 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         }.mapTo(mutableSetOf()) { it.key }
         return rows.filter { row ->
             matches(row.name) || matches(row.did) || row.memberKeys.any { it in aliases } ||
-                (row.local && matches("本机")) || row.via.any { matches(sourceLabel(it)) || matches(keyLabel(it)) }
+                row.via.any { matches(sourceLabel(it)) || matches(keyLabel(it)) }
         }
     }
 
@@ -575,7 +579,10 @@ class DesktopModel(private val scope: CoroutineScope? = null, val actions: UiAct
         ?: snapshot.connection.selectedDevice?.takeIf { it.trustKey == id }
     fun device(id: String?): DesktopDevice? = devices.firstOrNull { it.id == id }
         ?: savedDevice(id)?.let(::desktopTarget)
-    fun desktopTarget(device: SavedDevice) = DesktopDevice(device.trustKey, device.name, "unknown", false,
+    fun desktopTarget(device: SavedDevice) = DesktopDevice(
+        device.trustKey,
+        if (device.profileId == TAILSCALE_IDENTITY) tailscaleDisplayName(device.name) else device.name,
+        "unknown", false,
         via = listOf(snapshot.sourceKey(device.profileId)), did = device.id, profileId = device.profileId,
         local = snapshot.isLocalDevice(device), ownerAccount = device.ownerAccount, ownerInstance = device.ownerInstance)
     fun hostOf(url: String): String = url.removePrefix("https://").removePrefix("http://").substringBefore("/")

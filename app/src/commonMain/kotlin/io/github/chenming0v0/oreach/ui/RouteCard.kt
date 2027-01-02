@@ -27,6 +27,7 @@ import io.github.chenming0v0.oreach.domain.LatencySample
 import io.github.chenming0v0.oreach.domain.LatencyTarget
 import io.github.chenming0v0.oreach.domain.RouteSource
 import io.github.chenming0v0.oreach.domain.LinkPhase
+import io.github.chenming0v0.oreach.ui.integration.tailscaleDisplayName
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
@@ -40,7 +41,8 @@ internal fun RouteCard(state: ConnectionState, store: ConnectionStore, now: Long
     val effective = state.routes.effective(state.routeTarget, now)
     val active = state.phase in listOf(LinkPhase.Connected, LinkPhase.TransportReady, LinkPhase.MediaAuthorized)
     FeatureCard(onClick = { expanded = true }) {
-        Text(if (active) "当前线路 · ${state.activeRouteName ?: "等待引擎状态"}" else "连接线路")
+        val activeRouteLabel = state.activeRouteName?.let { if (state.activeSource == "tailscale" || state.tailnetSession != null) tailscaleDisplayName(it) else it }
+        Text(if (active) "当前线路 · ${activeRouteLabel ?: "等待引擎状态"}" else "连接线路")
         if (active) {
             val source = when (state.activeSource) {
                 "official" -> "官方"; "self_hosted" -> "自建"; "tailscale" -> "Tailscale"; else -> "邀请直连"

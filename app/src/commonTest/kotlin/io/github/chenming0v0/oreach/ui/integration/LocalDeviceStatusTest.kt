@@ -3,6 +3,7 @@ package io.github.chenming0v0.oreach.ui.integration
 
 import io.github.chenming0v0.oreach.domain.*
 import io.github.chenming0v0.oreach.ui.phone.DeviceOs
+import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class LocalDeviceStatusTest {
@@ -116,6 +117,54 @@ class LocalDeviceStatusTest {
             assertFalse(snapshot.phoneDevices().single { !it.local }.canRequestControl)
             assertEquals(false, snapshot.desktopDevices().single { !it.local }.accepting)
         }
+    }
+
+    @Test fun tailnetOnlyLocalNameCleansDisplayWithoutChangingRawSelfIdentity() {
+        val base = snapshot().copy(account = AccountState())
+        val names = listOf(
+            "my-host.example.ts.net." to "my-host",
+            "my-host-mofo" to "my-host",
+            "oreach-HEI1491-mofo-12." to "HEI1491",
+            "OREACH-Hei1491-MoFo-12.EXAMPLE.TS.NET." to "Hei1491",
+        )
+        for ((rawName, expected) in names) {
+            val value = base.copy(tailscale = base.tailscale.copy(selfId = "self-node", selfName = rawName, peers = emptyList()))
+            val desktop = value.desktopDevices().single()
+            val phone = value.phoneDevices().single()
+            assertTrue(desktop.local && phone.local)
+            assertEquals(expected, desktop.name)
+            assertEquals(expected, phone.name)
+            assertEquals("self-node", value.tailscale.selfId)
+            assertEquals(rawName, value.tailscale.selfName)
+        }
+    }
+
+    @Test fun lateTailnetSelfIdentityHidesSelfButKeepsSameNamedRemoteOnBothClients() = runTest {
+        val rawName = "oreach-HEI1491-mofo-12.example.ts.net."
+        val remoteId = "same-name-remote"
+        val before = snapshot().copy(
+            account = AccountState(),
+            tailscale = snapshot().tailscale.copy(selfId = null, selfName = rawName, peers = listOf(
+                TailscalePeer("late-self", rawName, listOf("100.64.0.2"), true, path = "unknown", latency = null, targetIp = null, sameAccount = true, os = "windows"),
+                TailscalePeer(remoteId, rawName, listOf("100.64.0.3"), true, path = "unknown", latency = null, targetIp = null, sameAccount = true, os = "windows"),
+            )),
+        )
+        val after = before.copy(tailscale = before.tailscale.copy(selfId = "late-self"))
+        val desktop = io.github.chenming0v0.oreach.ui.desktop.DesktopModel(this).apply { applySnapshot(before) }
+        val phone = io.github.chenming0v0.oreach.ui.phone.PhoneUiState(this).apply { applySnapshot(before) }
+        assertEquals(setOf("late-self", remoteId), desktop.visibleDevices().map { it.did }.toSet())
+        assertEquals(setOf("late-self", remoteId), phone.visibleDevices().map { it.did }.toSet())
+        desktop.applySnapshot(after)
+        phone.applySnapshot(after)
+
+        assertEquals("late-self", after.tailscale.selfId)
+        assertEquals(rawName, after.tailscale.selfName)
+        assertEquals("HEI1491", desktop.devices.single { it.local }.name)
+        assertEquals("HEI1491", phone.devices.single { it.local }.name)
+        assertEquals(listOf(remoteId), desktop.visibleDevices().map { it.did })
+        assertEquals(listOf(remoteId), phone.visibleDevices().map { it.did })
+        assertEquals("HEI1491", desktop.visibleDevices().single().name)
+        assertEquals("HEI1491", phone.visibleDevices().single().name)
     }
 
     @Test fun tailnetOnlyLoginAddsSelfAndLogoutRemovesItsBadge() {

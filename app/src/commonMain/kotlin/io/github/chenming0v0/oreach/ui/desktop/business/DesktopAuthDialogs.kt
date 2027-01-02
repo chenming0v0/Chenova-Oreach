@@ -240,8 +240,8 @@ internal fun ColumnScope.TsDetailContent(model: DesktopModel, m: TsDetailModal) 
         ErrText(m.error ?: model.snapshot.tailscale.notice?.message)
     }
     BtnRow {
-        DPrimaryButton("保存名称", Modifier.weight(1f), enabled = !m.busy && hostname.isNotBlank() &&
-            tailscaleHostname(hostname) != model.tsMachine) {
+        DPrimaryButton("保存名称", Modifier.weight(1f), enabled = !m.busy && hostname.trim().isNotBlank() &&
+            hostname.trim() != model.tsMachine && tailscaleHostname(hostname) != model.tsMachineRaw) {
             model.submit(m, UiAction.RenameTailscale(hostname.trim())) {
                 hostname = model.tsMachine
                 model.showToast("Tailscale 本机名已更新")

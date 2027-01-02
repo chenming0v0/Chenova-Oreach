@@ -21,7 +21,7 @@ internal fun LocalDeviceConnections(model: DesktopModel) {
         DTxt("本机连接状态", size = 17.sp)
         DTxt("在同账号的另一台设备上选择本机即可连接。", color = c.onSurface2, size = 13.sp)
         DTxt(state.localTailnetStatus(), color = if (state.tailscale.loggedIn) c.good else c.onSurface2, size = 14.sp)
-        state.tailscale.selfName?.let { DTxt("TS 节点：$it", color = c.onSurface2, size = 13.sp) }
+        state.tailscale.selfName?.let { DTxt("TS 节点：${tailscaleDisplayName(it)}", color = c.onSurface2, size = 13.sp) }
         state.tailscale.selfId?.let { DTxt("TS 节点 ID：$it", color = c.onSurface2, size = 13.sp) }
         if (state.tailscale.addresses.isNotEmpty()) DTxt("TS 地址：${state.tailscale.addresses.joinToString(" · ")}", color = c.onSurface2, size = 13.sp)
         state.account.controls.values.forEach { profile ->

@@ -65,12 +65,14 @@ private fun ConnectionRoute.optionDescription(expired: Boolean): String {
 
 fun UiSnapshot.phoneLines(): List<PhoneLine> = projectLines().map {
     val kind = when (it.source) { "official" -> SourceKind.Official; "server" -> SourceKind.Server; "ts" -> SourceKind.Tailscale; else -> SourceKind.None }
-    PhoneLine(it.route.id, it.route.name, it.route.optionDescription(it.expired), it.milliseconds, kind, it.sourceKey, it.usable,
+    val name = if (it.route.source == RouteSource.Tailscale) tailscaleDisplayName(it.route.name) else it.route.name
+    PhoneLine(it.route.id, name, it.route.optionDescription(it.expired), it.milliseconds, kind, it.sourceKey, it.usable,
         server = phoneServers().firstOrNull { server -> server.id == it.route.profileId },
         latencyLabel = it.latencyLabel, targetDeviceId = it.route.targetDeviceId)
 }
 fun UiSnapshot.desktopLines(): List<DesktopLine> = projectLines().map {
-    DesktopLine(it.route.id, it.route.name, it.route.optionDescription(it.expired), it.milliseconds, it.source, it.sourceKey, it.usable,
+    val name = if (it.route.source == RouteSource.Tailscale) tailscaleDisplayName(it.route.name) else it.route.name
+    DesktopLine(it.route.id, name, it.route.optionDescription(it.expired), it.milliseconds, it.source, it.sourceKey, it.usable,
         serverId = it.route.profileId, latencyLabel = it.latencyLabel, targetDeviceId = it.route.targetDeviceId)
 }
 private fun UiSnapshot.displayIdentities(): List<LoginIdentity> = account.identities.filter { it.rememberedAt(nowMillis / 1000) }.sortedWith(

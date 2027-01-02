@@ -28,7 +28,8 @@ internal fun UiSnapshot.pendingRemoteInfo(): RemoteSessionInfo {
     val device = requireNotNull(remotePendingConnection).device
     val source = remoteSource(device.profileId, device.profileId == TAILSCALE_IDENTITY)
     val target = remoteDisplay(device)
-    return RemoteSessionInfo(target?.displayName ?: device.name, device.id, RemotePath(source.label, "等待实际路径", source),
+    val fallbackName = if (device.profileId == TAILSCALE_IDENTITY) tailscaleDisplayName(device.name) else device.name
+    return RemoteSessionInfo(target?.displayName ?: fallbackName, device.id, RemotePath(source.label, "等待实际路径", source),
         targetPlatform = target?.platform ?: "unknown")
 }
 
@@ -100,8 +101,12 @@ internal fun UiSnapshot.remoteInfo(): RemoteSessionInfo {
         "relay", "relay-quic" -> "中转"
         else -> null
     }
-    return RemoteSessionInfo(target?.displayName ?: peer?.name ?: auth.tailnet?.peerName?.let(::tailscaleDisplayName) ?: auth.peerDeviceId, auth.peerDeviceId,
-        RemotePath(current?.name ?: active?.activeRouteName ?: source.label,
+    val peerDisplayName = peer?.let { if (it.profileId == TAILSCALE_IDENTITY) tailscaleDisplayName(it.name) else it.name }
+    val rawRouteName = current?.name ?: active?.activeRouteName
+    val routeName = if (source == RemoteSource.TAILSCALE) rawRouteName?.let(::tailscaleDisplayName) ?: source.label
+        else rawRouteName ?: source.label
+    return RemoteSessionInfo(target?.displayName ?: peerDisplayName ?: auth.tailnet?.peerName?.let(::tailscaleDisplayName) ?: auth.peerDeviceId, auth.peerDeviceId,
+        RemotePath(routeName,
             if (source == RemoteSource.TAILSCALE) tailnetPath?.label ?: "等待实际路径"
             else active?.activePath ?: current?.path ?: "等待实际路径", source, confirmedTransportLabel = transportLabel),
         lines = routes.map { route ->
@@ -117,7 +122,8 @@ internal fun UiSnapshot.remoteInfo(): RemoteSessionInfo {
                 sample.milliseconds == null -> RemoteMeasurementState.WAITING
                 else -> RemoteMeasurementState.READY
             }
-            RemoteLine(route.id, route.name, if (route.available && route.expiresAt?.let { it <= nowMillis } == true) "候选已过期" else route.reason,
+            RemoteLine(route.id, if (route.source == RouteSource.Tailscale) tailscaleDisplayName(route.name) else route.name,
+                if (route.available && route.expiresAt?.let { it <= nowMillis } == true) "候选已过期" else route.reason,
                 sample?.milliseconds?.takeIf { status == RemoteMeasurementState.READY }?.roundToInt(),
                 when (route.source) { RouteSource.Tailscale -> RemoteSource.TAILSCALE; RouteSource.Official -> RemoteSource.OFFICIAL; else -> RemoteSource.SERVER },
                 ok = route.usableAt(nowMillis), offline = !route.available,

@@ -113,11 +113,11 @@ fun AllDevicesPage(model: DesktopModel) {
                 DIconButton("close", onClick = { model.bannerVisible = false }, iconSize = 18.dp, tint = c.onSurface2, label = "关闭")
             }
         }
-        val pcs = devs.filter { it.local || it.os == "win" }
-        val phones = devs.filter { !it.local && it.os == "android" }
-        val other = devs.filter { !it.local && it.os !in listOf("win", "android") }
+        val pcs = devs.filter { it.os == "win" }
+        val phones = devs.filter { it.os == "android" }
+        val other = devs.filter { it.os !in listOf("win", "android") }
         val firstRowId = listOf("all-pc" to pcs, "all-phone" to phones, "all-other" to other)
-            .firstNotNullOfOrNull { (group, devices) -> devices.firstOrNull { !it.local }?.id?.takeUnless { model.isGroupCollapsed(group) } }
+            .firstNotNullOfOrNull { (group, devices) -> devices.firstOrNull()?.id?.takeUnless { model.isGroupCollapsed(group) } }
         if (pcs.isNotEmpty()) {
             DeviceGroup(model, "all-pc", "电脑 ${pcs.size}") {
                 pcs.forEachIndexed { index, device ->
@@ -224,7 +224,7 @@ fun OsSquare(os: String, online: Boolean, size: androidx.compose.ui.unit.Dp) {
 
 @Composable
 private fun EmptyHero(model: DesktopModel) {
-    val signedIn = model.identities().isNotEmpty()
+    val signedIn = model.identities().isNotEmpty() || model.tsLoggedIn
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
@@ -248,17 +248,17 @@ private fun EmptyHero(model: DesktopModel) {
                 }
                 Column(Modifier.padding(start = 19.dp, end = 19.dp, top = 21.dp, bottom = 17.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    DTxt("还没有可控设备", color = Color.White, size = 20.sp, weight = FontWeight.SemiBold, lineHeight = 27.sp)
+                    DTxt(if (signedIn) "暂无其他设备" else "还没有可控设备", color = Color.White, size = 20.sp, weight = FontWeight.SemiBold, lineHeight = 27.sp)
                     DTxt(
-                        "登录后，你名下的设备会出现在这里。",
-                        modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
+                        if (signedIn) "在另一台设备上登录同一账号，就能在这里看到它。" else "登录后，你名下的设备会出现在这里。",
+                        modifier = Modifier.padding(top = 8.dp, bottom = if (signedIn) 0.dp else 14.dp),
                         color = Color(0xCCFFFFFF), size = 13.5.sp, lineHeight = 22.275.sp, align = androidx.compose.ui.text.style.TextAlign.Center,
                     )
-                    Box(
+                    if (!signedIn) Box(
                         Modifier
                             .fillMaxWidth()
                             .height(46.dp)
-                            .then(if (!signedIn) Modifier.guide(GuideTargetIds.WELCOME_LOGIN) else Modifier)
+                            .guide(GuideTargetIds.WELCOME_LOGIN)
                             .clip(RoundedCornerShape(16.dp))
                             .background(Color.White)
                             .clickable { model.openModal(LoginPickModal()) },

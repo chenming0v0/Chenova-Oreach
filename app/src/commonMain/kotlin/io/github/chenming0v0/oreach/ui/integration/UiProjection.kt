@@ -34,16 +34,23 @@ internal fun normalizeTailscalePlatform(rawOs: String, hostname: String): String
         }
     }
 
+private val tailscaleMagicDnsSuffix = ".ts.net"
+private val tailscaleMofoSuffix = Regex("""(?i)-mofo(?:-\d+)?$""")
+
 internal fun tailscaleDisplayName(name: String): String {
     val trimmed = name.trim().removeSuffix(".")
-    var clean = trimmed
-    while (clean.endsWith(TAILSCALE_DEVICE_SUFFIX, ignoreCase = true)) {
-        clean = clean.dropLast(TAILSCALE_DEVICE_SUFFIX.length)
+    val withoutSuffix = if (trimmed.endsWith(tailscaleMagicDnsSuffix, ignoreCase = true)) {
+        val tailnet = trimmed.dropLast(tailscaleMagicDnsSuffix.length)
+        tailnet.substringBeforeLast('.', tailnet)
+    } else trimmed
+    var clean = withoutSuffix
+    while (tailscaleMofoSuffix.containsMatchIn(clean)) {
+        clean = clean.replace(tailscaleMofoSuffix, "")
     }
-    if (clean.startsWith("oreach-", ignoreCase = true)) {
+    while (clean.startsWith("oreach-", ignoreCase = true)) {
         clean = clean.drop("oreach-".length)
     }
-    return clean.trim().trimEnd('-').ifBlank { trimmed }
+    return clean.trim().trimEnd('-').ifBlank { "未命名设备" }
 }
 
 /** 每个来源保留独立的真实身份、所有者和状态。界面列表使用 deviceRows()。 */
@@ -68,9 +75,13 @@ fun UiSnapshot.projectDevices(): List<UiDevice> = buildList {
     if (tailscale.loggedIn && none { it.local }) {
         val id = tailscale.selfId
         if (id != null) {
-            val saved = SavedDevice(id, tailscale.selfName ?: account.localDevice?.name ?: "本机", TAILSCALE_IDENTITY)
-            add(UiDevice(saved.trustKey, saved, account.localDevice?.platform ?: "unknown", tailscale.ready,
-                false, "ts", local = true, sourceKeys = localSourceKeys()))
+            val localName = tailscale.selfName?.let(::tailscaleDisplayName)?.takeIf { it.isNotBlank() }
+                ?: account.localDevice?.name ?: "本机"
+            val saved = SavedDevice(id, localName, TAILSCALE_IDENTITY)
+            add(UiDevice(saved.trustKey, saved,
+                account.localDevice?.platform ?: normalizeTailscalePlatform("", tailscale.selfName.orEmpty()),
+                tailscale.ready, false, "ts", local = true, sourceKeys = localSourceKeys(),
+                searchAliases = listOfNotNull(tailscale.selfName)))
         }
     }
     if (tailscale.loggedIn) {

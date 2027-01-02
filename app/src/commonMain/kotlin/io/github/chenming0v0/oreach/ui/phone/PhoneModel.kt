@@ -299,7 +299,8 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
         set(value) { if (!value) logoutTailscale() else unavailable("请使用 Tailscale 授权动作") }
     val tsName get() = snapshot.tailscale.displayName
     val tsTailnet get() = if (snapshot.tailscale.reconnecting) "正在重连" else snapshot.tailscale.backendState
-    val tsMachine get() = snapshot.tailscale.selfName ?: snapshot.account.localDevice?.name.orEmpty()
+    val tsMachine get() = snapshot.tailscale.selfName?.let(::tailscaleDisplayName) ?: snapshot.account.localDevice?.name.orEmpty()
+    val tsMachineRaw get() = snapshot.tailscale.selfName.orEmpty()
     /** 服务器列表只读投影；配置变更统一交给 SaveProfile。 */
     val servers: List<PhoneServer> get() = snapshot.phoneServers()
     var display: String
@@ -551,18 +552,19 @@ class PhoneUiState(private val scope: CoroutineScope, val actions: UiActions? = 
     }
     fun srcOk(key: String): Boolean = when { key == "official" -> officialLoggedIn; key == "ts" -> tsLoggedIn
         else -> servers.any { "server:${it.id}" == key && it.loggedIn } }
-    fun visibleDevices(): List<PhoneDevice> = devices
+    fun visibleDevices(): List<PhoneDevice> = devices.filterNot { it.local }
     internal fun searchDevices(query: String, rows: List<PhoneDevice> = visibleDevices()): List<PhoneDevice> {
+        val remoteRows = rows.filterNot { it.local }
         val text = query.trim()
-        if (text.isEmpty()) return rows
+        if (text.isEmpty()) return remoteRows
         fun matches(value: String) = value.contains(text, ignoreCase = true)
         // 别名只用于找到整张卡片，不能改变选中的连接目标。
         val aliases = snapshot.projectDevices().filter {
             matches(it.device.name) || matches(it.device.id) || it.searchAliases.any(::matches)
         }.mapTo(mutableSetOf()) { it.key }
-        return rows.filter { row ->
+        return remoteRows.filter { row ->
             matches(row.name) || matches(row.did) || row.memberKeys.any { it in aliases } ||
-                (row.local && matches("本机")) || row.via.any { matches(snapshot.phoneTagLabel(it)) || matches(phoneSourceKind(it).label) }
+                row.via.any { matches(snapshot.phoneTagLabel(it)) || matches(phoneSourceKind(it).label) }
         }
     }
     fun matchFilter(device: PhoneDevice): Boolean = filter == "all" || device.via.any { it == filter || filter == "server" && it.startsWith("server:") }

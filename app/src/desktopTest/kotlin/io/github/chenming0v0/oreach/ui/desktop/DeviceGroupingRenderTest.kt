@@ -48,6 +48,19 @@ class DeviceGroupingRenderTest {
                     remote.copy(profileId = it.id)), devicesSupported = true) }))
     }
 
+    private fun localOnlySnapshot(mobile: Boolean, loggedIn: Boolean = true): UiSnapshot {
+        val base = devices(mobile, officialOnline = false, tsOnline = false)
+        return base.copy(
+            account = base.account.copy(
+                identities = if (loggedIn) base.account.identities else emptyList(),
+                servers = base.account.servers.mapValues { (_, server) ->
+                    server.copy(devices = server.devices.filter { it.id == "a".repeat(64) })
+                },
+            ),
+            tailscale = base.tailscale.copy(loggedIn = loggedIn, peers = emptyList()),
+        )
+    }
+
     private class Actions(snapshot: UiSnapshot) : UiActions {
         override val state = MutableStateFlow(snapshot)
         val calls = mutableListOf<UiAction>()
@@ -76,21 +89,19 @@ class DeviceGroupingRenderTest {
         }
     }
 
-    private fun ComposeUiTest.checkList(localName: String, extraServer: Boolean = false) {
+    private fun ComposeUiTest.checkList(localName: String, remoteName: String, extraServer: Boolean = false) {
         val sidebar = hasAnyAncestor(hasContentDescription("导航"))
-        for (text in listOf(pc, phone, "本机")) {
-            onNode(hasText(text) and !sidebar, useUnmergedTree = true).assertIsDisplayed()
-        }
+        onNode(hasText(remoteName) and !sidebar, useUnmergedTree = true).assertIsDisplayed()
+        onNode(hasText(localName) and !sidebar, useUnmergedTree = true).assertDoesNotExist()
+        onNode(hasText("本机") and !sidebar, useUnmergedTree = true).assertDoesNotExist()
         val tags = if (extraServer) listOf("官方", "家庭服务器", "TS") else listOf("官方", "TS")
         for (tag in tags) {
             val labels = onAllNodes(hasText(tag) and !sidebar, useUnmergedTree = true)
-            labels.assertCountEquals(2)
+            labels.assertCountEquals(1)
             labels[0].assertIsDisplayed()
-            labels[1].assertIsDisplayed()
         }
         onNodeWithText(alias, useUnmergedTree = true).assertDoesNotExist()
         onNodeWithText("TS 组网节点", substring = true, useUnmergedTree = true).assertDoesNotExist()
-        onNodeWithText(localName, useUnmergedTree = true).performTouchInput { click() }
     }
 
     @Test fun bothOffline() = desktop("desktop-devices", officialOnline = false, tsOnline = false)
@@ -118,16 +129,16 @@ class DeviceGroupingRenderTest {
             onNode(hasText(tag) and sidebar, useUnmergedTree = true).assertDoesNotExist()
         }
         onNode(hasText(pc) and sidebar, useUnmergedTree = true).assertDoesNotExist()
-        checkList(pc)
+        checkList(pc, phone)
         runOnIdle {
             assertEquals(DesktopView.All, model.view)
             assertTrue(fake.calls.isEmpty())
             assertNull(model.session)
             assertTrue(model.modals.isEmpty())
             val rows = model.visibleDevices()
-            assertEquals(2, rows.size)
-            assertEquals("a".repeat(64), rows.single { it.local }.did)
-            val target = rows.single { !it.local }
+            assertEquals(1, rows.size)
+            assertTrue(rows.none { it.local })
+            val target = rows.single()
             assertEquals(listOf("official", "ts"), target.via)
             assertEquals(officialOnline || tsOnline, target.online)
             assertEquals("android", target.os)
@@ -146,6 +157,62 @@ class DeviceGroupingRenderTest {
         }
     }
 
+    @Test fun desktopLocalOnlyShowsOtherDevicesEmptyState() = desktopEmptyState(mobile = false)
+    @Test fun phoneLocalOnlyShowsOtherDevicesEmptyState() = desktopEmptyState(mobile = true)
+    @Test fun desktopLoggedOutKeepsLoginEntry() = desktopLoginEntry(mobile = false)
+    @Test fun phoneLoggedOutKeepsLoginEntry() = desktopLoginEntry(mobile = true)
+
+    private fun desktopEmptyState(mobile: Boolean) = runDesktopComposeUiTest(width = if (mobile) 368 else 1200,
+        height = if (mobile) 776 else 759) {
+        val fake = Actions(localOnlySnapshot(mobile))
+        lateinit var model: DesktopModel
+        lateinit var state: PhoneUiState
+        setContent {
+            val scope = rememberCoroutineScope()
+            if (mobile) {
+                state = remember { PhoneUiState(scope, fake).apply { applySnapshot(fake.state.value) } }
+                Frame { PhoneShell(state) }
+            } else {
+                model = remember { DesktopModel(scope, fake).apply {
+                    view = DesktopView.All
+                    applySnapshot(fake.state.value)
+                    bannerVisible = false
+                } }
+                Frame { DesktopApp(model, guideContent = {}) }
+            }
+        }
+        onNodeWithText("暂无其他设备", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithText("去登录", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithText(if (mobile) phone else pc, useUnmergedTree = true).assertDoesNotExist()
+        runOnIdle {
+            val rows = if (mobile) state.visibleDevices() else model.visibleDevices()
+            assertTrue(rows.isEmpty())
+            assertTrue(fake.calls.isEmpty())
+        }
+    }
+
+    private fun desktopLoginEntry(mobile: Boolean) = runDesktopComposeUiTest(width = if (mobile) 368 else 1200,
+        height = if (mobile) 776 else 759) {
+        val fake = Actions(localOnlySnapshot(mobile, loggedIn = false))
+        lateinit var model: DesktopModel
+        lateinit var state: PhoneUiState
+        setContent {
+            val scope = rememberCoroutineScope()
+            if (mobile) {
+                state = remember { PhoneUiState(scope, fake).apply { applySnapshot(fake.state.value) } }
+                Frame { PhoneShell(state) }
+            } else {
+                model = remember { DesktopModel(scope, fake).apply {
+                    view = DesktopView.All
+                    applySnapshot(fake.state.value)
+                    bannerVisible = false
+                } }
+                Frame { DesktopApp(model, guideContent = {}) }
+            }
+        }
+        onNodeWithText("去登录", useUnmergedTree = true).assertIsDisplayed()
+    }
+
     @Test fun phoneDeviceList() = phoneList(368, extraServer = false)
     @Test fun narrowPhoneShowsAllSourceTags() = phoneList(320, extraServer = true)
 
@@ -157,17 +224,17 @@ class DeviceGroupingRenderTest {
             mobile = remember { PhoneUiState(scope, fake).apply { applySnapshot(fake.state.value) } }
             Frame { PhoneShell(mobile) }
         }
-        checkList(phone, extraServer)
+        checkList(phone, pc, extraServer)
         runOnIdle {
             assertNull(mobile.detailId)
             assertTrue(fake.calls.isEmpty())
             assertNull(mobile.session)
             assertTrue(mobile.modals.isEmpty())
             val rows = mobile.visibleDevices()
-            assertEquals(2, rows.size)
+            assertEquals(1, rows.size)
+            assertTrue(rows.none { it.local })
             val expected = if (extraServer) listOf("official", "server:home", "ts") else listOf("official", "ts")
-            assertEquals(expected, rows.single { it.local }.via)
-            val remote = rows.single { !it.local }
+            val remote = rows.single()
             assertEquals(expected, remote.via)
             assertEquals(pc, remote.name)
             assertTrue(remote.canRequestControl)

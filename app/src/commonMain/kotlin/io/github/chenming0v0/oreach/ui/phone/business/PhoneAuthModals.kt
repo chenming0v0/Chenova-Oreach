@@ -278,7 +278,7 @@ internal fun TsDetailModal(state: PhoneUiState) {
         }
         DialogButtons {
             PhoneButton("保存", Modifier.weight(1f), enabled = !modal.pending && hostname.isNotBlank() &&
-                tailscaleHostname(hostname) != state.tsMachine) {
+                hostname.trim() != state.tsMachine && tailscaleHostname(hostname) != state.tsMachineRaw) {
                 state.submit(modal, UiAction.RenameTailscale(hostname.trim())) {
                     hostname = state.tsMachine
                     state.toast("Tailscale 本机名已更新")

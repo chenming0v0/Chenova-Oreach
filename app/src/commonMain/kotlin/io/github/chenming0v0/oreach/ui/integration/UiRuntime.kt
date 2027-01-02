@@ -144,7 +144,8 @@ class UiRuntime(
                     if (key != null && key != recorded && value.phase in listOf(LinkPhase.Connected, LinkPhase.TransportReady)) {
                         recorded = key
                         val device = value.authenticatedPeer?.device ?: value.peerDeviceId?.let { peer ->
-                            SavedDevice(peer, tunnels.state.value.peers.firstOrNull { it.id == peer }?.name ?: peer, TAILSCALE_IDENTITY)
+                            val rawName = tunnels.state.value.peers.firstOrNull { it.id == peer }?.name
+                            SavedDevice(peer, rawName?.let(::tailscaleDisplayName) ?: peer, TAILSCALE_IDENTITY)
                         }
                         device?.let { recordPartner(it, value.recentRouteName()) }
                     }

@@ -108,7 +108,8 @@ internal fun SessionPanel(state: ConnectionState, store: ConnectionStore, draft:
             state.authenticatedPeer?.let { peer ->
                 SelectableValue("已认证 Ed25519 公钥", peer.publicKey)
             }
-            Hint("传输路径：${state.activeRouteName ?: "等待引擎报告"}")
+            val routeName = state.activeRouteName?.let { if (state.activeSource == "tailscale" || state.tailnetSession != null) tailscaleDisplayName(it) else it }
+            Hint("传输路径：${routeName ?: "等待引擎报告"}")
             Input("探测消息（最多 495 字节）", draft.message, { draft.message = it }, enabled = !state.busy)
             Action("发送加密往返探测", enabled = !state.busy && draft.message.isNotBlank(), primary = true) { store.probe(draft.message) }
             LatencyValue(state.latency, Clock.System.now().toEpochMilliseconds())

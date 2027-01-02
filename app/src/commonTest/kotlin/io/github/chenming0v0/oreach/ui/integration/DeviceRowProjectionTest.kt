@@ -109,6 +109,51 @@ class DeviceRowProjectionTest {
         }
     }
 
+    @Test fun remoteListsExcludeLocalAliasesButKeepSameNamedTsDeviceAndRealIdentity() = runTest {
+        val tsId = "remote-ts-id"
+        val namesake = peer.copy(
+            id = tsId,
+            name = "oreach-开发机-mofo-12.example.ts.net",
+            ornovaDeviceId = null,
+        )
+        val value = snapshot(peers = listOf(peer, namesake))
+        val desktop = DesktopModel(this).apply { applySnapshot(value) }
+        val phone = PhoneUiState(this).apply { applySnapshot(value) }
+        val localRow = value.deviceRows().single { it.local }
+        val remoteTs = value.deviceRows().single { it.device.id == tsId }
+
+        assertTrue(localRow.sourceKeys.containsAll(listOf("official", "server:home", "ts")))
+        assertEquals("开发机", remoteTs.displayName)
+        assertEquals(tsId, remoteTs.device.id)
+        assertEquals(TAILSCALE_IDENTITY, remoteTs.device.profileId)
+        assertTrue(desktop.devices.any { it.local })
+        assertTrue(phone.devices.any { it.local })
+        assertTrue(desktop.visibleDevices().none { it.local })
+        assertTrue(phone.visibleDevices().none { it.local })
+        assertTrue(desktop.searchDevices("开发机").none { it.local })
+        assertTrue(phone.searchDevices("开发机").none { it.local })
+        assertEquals(tsId, desktop.searchDevices("开发机").single().did)
+        assertEquals(tsId, phone.searchDevices("开发机").single().did)
+    }
+
+    @Test fun localOnlySnapshotHasNoRemoteListOrSearchRows() = runTest {
+        val value = snapshot(peers = emptyList()).let { snapshot ->
+            snapshot.copy(account = snapshot.account.copy(servers = snapshot.account.servers.mapValues { (_, server) ->
+                server.copy(devices = server.devices.filter { it.id == local.id })
+            }))
+        }
+        val desktop = DesktopModel(this).apply { applySnapshot(value) }
+        val phone = PhoneUiState(this).apply { applySnapshot(value) }
+
+        assertTrue(value.deviceRows().single().local)
+        assertEquals(1, desktop.devices.count { it.local })
+        assertEquals(1, phone.devices.count { it.local })
+        assertTrue(desktop.visibleDevices().isEmpty())
+        assertTrue(phone.visibleDevices().isEmpty())
+        assertTrue(desktop.searchDevices("开发机").isEmpty())
+        assertTrue(phone.searchDevices("开发机").isEmpty())
+    }
+
     @Test fun namesAndUnverifiedOrAmbiguousNodesCannotLinkIdentities() {
         val phone = remote.copy(name = "Model-X")
         val namesake = peer.copy(name = "oreach-Model-X-mofo")
