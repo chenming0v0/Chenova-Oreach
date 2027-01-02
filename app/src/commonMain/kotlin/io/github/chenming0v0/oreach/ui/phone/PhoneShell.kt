@@ -147,6 +147,7 @@ fun PhoneShell(
         back?.handler = {
             when {
                 protectionSnapshot.hostProtected -> true
+                state.modals.any { it is PhoneModal.Settings } -> { state.pop(); true }
                 state.session == null && guideBack?.invoke() == true -> true
                 state.top() != null -> { state.pop(); true }
                 state.session != null -> back?.sessionHandler?.invoke() ?: run { state.closeSession(); true }
@@ -159,11 +160,14 @@ fun PhoneShell(
         HostProtectionScreen(protectionSnapshot) { state.perform(UiAction.Stop) }
         return
     }
+    val settings = if (state.session == null) state.modals.filterIsInstance<PhoneModal.Settings>().lastOrNull() else null
     Box(Modifier.fillMaxSize().background(c.bg)) {
         if (state.session != null) {
             CompositionLocalProvider(LocalPhoneBack provides back) {
                 if (sessionContent != null) sessionContent() else PhoneSessionScreen(state, mediaState, mediaContent)
             }
+        } else if (settings != null) {
+            PhoneSettingsHost(state, settings)
         } else {
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.weight(1f).widthIn(max = 792.dp).fillMaxWidth()) {
@@ -213,15 +217,15 @@ fun PhoneShell(
             }
         }
 
-        val top = state.top()
-        if (top != null) {
-            when (top) {
+        if (settings == null) {
+            when (val top = state.top()) {
                 is PhoneModal.Scan -> PhoneScanPage(state, top)
                 is PhoneModal.Privileges -> PhonePrivilegePage(state, top)
+                null -> Unit
                 else -> PhoneModalHost(state)
             }
+            guideContent?.invoke()
         }
-        guideContent?.invoke()
 
         val toast = state.toastMessage
         if (toast != null) {
@@ -229,7 +233,8 @@ fun PhoneShell(
                 delay(2000)
                 state.dismissToast(toast.id)
             }
-            Box(Modifier.fillMaxSize().padding(bottom = if (state.detailId == null && state.session == null) 100.dp else 36.dp), contentAlignment = Alignment.BottomCenter) {
+            val hasNavigation = state.detailId == null && state.session == null && settings == null
+            Box(Modifier.fillMaxSize().padding(bottom = if (hasNavigation) 100.dp else 36.dp), contentAlignment = Alignment.BottomCenter) {
                 Box(
                     Modifier.widthIn(max = 342.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xF0242424))
                         .padding(horizontal = 18.dp, vertical = 11.dp),

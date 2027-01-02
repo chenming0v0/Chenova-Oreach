@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -28,8 +27,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,24 +64,26 @@ internal fun PhoneSettingsPage(state: PhoneUiState, modal: PhoneModal.Settings) 
     val controlState by controls?.state?.collectAsState() ?: androidx.compose.runtime.mutableStateOf(null)
     val diagnostics = LocalUiDiagnostics.current
     val diagnosticState by diagnostics?.state?.collectAsState() ?: androidx.compose.runtime.mutableStateOf(null)
+    val scroll = rememberScrollState()
 
     Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PhoneIconButton("chev-l", size = 40.dp, iconSize = 26.dp, tint = c.onSurface, label = "返回", onClick = state::pop)
+            PText("设置", PhoneType.dialogTitle.copy(fontSize = 20.sp), modifier = Modifier
+                .padding(start = 10.dp).semantics { heading() })
+        }
+
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 28.dp),
+            Modifier.widthIn(max = 632.dp).fillMaxWidth().weight(1f).align(Alignment.CenterHorizontally)
+                .verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 34.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PhoneIconButton("chev-l", size = 40.dp, iconSize = 26.dp, label = "返回", onClick = state::pop)
-                PText("设置", PhoneType.dialogTitle.copy(fontSize = 20.sp), modifier = Modifier
-                    .padding(start = 2.dp).semantics { heading() })
-            }
-
             PhoneCard {
                 StaticSettingRow("外观", end = { ThemeSegment(state) })
-                PhoneRow(
+                SettingsActionRow(
                     "「我的」页显示", onClick = { state.push(PhoneModal.DisplayPick()) }, divider = true,
                     end = { PText(display, PhoneType.label, c.onSurface2, Modifier.widthIn(max = 140.dp), 1, TextOverflow.Ellipsis); ChevronRight() },
                 )
@@ -82,15 +91,19 @@ internal fun PhoneSettingsPage(state: PhoneUiState, modal: PhoneModal.Settings) 
 
             PhoneCard {
                 StaticSettingRow(
-                    "被控时保护应用配置", "被远控时锁定应用设置", divider = false,
+                    "被控时保护应用配置", protection.error ?: "被远控时锁定应用设置", divider = false,
                     end = { PhoneSwitch(protection.enabled, { state.perform(UiAction.SetHostProtection(!protection.enabled)) },
                         enabled = protection.loaded && !protection.saving, label = "被控时保护应用配置") },
                 )
-                PhoneRow(
+                SettingsActionRow(
                     "特权管理", onClick = { state.push(PhoneModal.Privileges()) }, divider = true,
+                    enabled = controls != null,
                     end = {
-                        PText(controlState?.items?.firstOrNull { it.id == controlState?.selected }?.title ?: "普通无障碍", PhoneType.label,
-                            c.onSurface2, Modifier.widthIn(max = 132.dp), 1, TextOverflow.Ellipsis)
+                        PText(
+                            controlState?.items?.firstOrNull { it.id == controlState?.selected }?.title
+                                ?: if (controls == null) "当前不可用" else "正在读取…",
+                            PhoneType.label, c.onSurface2, Modifier.widthIn(max = 132.dp), 1, TextOverflow.Ellipsis,
+                        )
                         ChevronRight()
                     },
                 )
@@ -99,22 +112,35 @@ internal fun PhoneSettingsPage(state: PhoneUiState, modal: PhoneModal.Settings) 
 
             PhoneCard {
                 val diag = diagnosticState
+                val diagnosticSub = when {
+                    diagnostics == null -> "当前不可用"
+                    diag?.message != null -> diag.message
+                    diag?.enabled == true -> "记录中"
+                    else -> "未开启"
+                }
                 StaticSettingRow(
-                    "记录诊断日志", if (diag?.enabled == true) "记录中" else diag?.message ?: "未开启",
+                    "记录诊断日志", diagnosticSub,
+                    enabled = diagnostics != null,
                     end = { PhoneSwitch(diag?.enabled == true, { diagnostics?.setEnabled(diag?.enabled != true) },
                         enabled = diagnostics != null, label = "记录诊断日志") },
                 )
-                PhoneRow(
-                    "导出诊断日志", sub = if (diag?.hasLogs == true) null else "暂无日志",
-                    enabled = diag?.hasLogs == true && diagnostics != null,
-                    onClick = { diagnostics?.export() }, divider = true,
-                    end = { if (diag?.hasLogs == true) PText("可导出", PhoneType.label, c.onSurface2); ChevronRight() },
-                )
+                PhoneActionRow(
+                    enabled = diag?.hasLogs == true && diag?.exporting != true && diagnostics != null,
+                    onClick = { diagnostics?.export() },
+                    divider = true,
+                    end = {
+                        PText(
+                            if (diag?.exporting == true) "正在导出…" else if (diag?.hasLogs == true) "可导出" else "暂无日志",
+                            PhoneType.label, c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        ChevronRight()
+                    },
+                ) { PText("导出诊断日志", PhoneType.rowTitle, if (diagnostics != null) c.onSurface else c.onSurface3, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
 
             PhoneCard {
                 StaticSettingRow("线路测速", endText = "按需测量")
-                PhoneRow("开源与许可", onClick = { state.push(PhoneModal.Licenses()) }, divider = true, end = { ChevronRight() })
+                SettingsActionRow("开源与许可", onClick = { state.push(PhoneModal.Licenses()) }, divider = true, end = { ChevronRight() })
                 StaticSettingRow("版本", endText = "$APP_VERSION · AGPL-3.0", divider = true, number = true)
             }
 
@@ -127,22 +153,62 @@ internal fun PhoneSettingsPage(state: PhoneUiState, modal: PhoneModal.Settings) 
 private fun ThemeSegment(state: PhoneUiState) {
     val c = OreachTheme.colors
     Row(
-        Modifier.width(116.dp).height(34.dp).clip(RoundedCornerShape(10.dp)).background(c.surface2).padding(3.dp),
+        Modifier.width(116.dp).heightIn(min = 34.dp).clip(RoundedCornerShape(10.dp)).background(
+            if (c.isDark) Color.White.copy(alpha = .06f) else c.surface2,
+        ).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         listOf(ThemeMode.Light, ThemeMode.Dark).forEach { mode ->
             val selected = state.dark == (mode == ThemeMode.Dark)
-            Pressable(
-                Modifier.weight(1f).height(28.dp).clip(RoundedCornerShape(7.dp))
-                    .background(if (selected) c.surface else Color.Transparent),
-                scale = .97f, onClick = { state.perform(UiAction.SetTheme(mode)) },
+            Box(
+                Modifier.weight(1f).heightIn(min = 28.dp).shadow(if (selected) 2.dp else 0.dp, RoundedCornerShape(7.dp))
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (selected) (if (c.isDark) c.surface3 else c.surface) else Color.Transparent)
+                    .semantics { role = Role.RadioButton; this.selected = selected }
+                    .clickable { state.perform(UiAction.SetTheme(mode)) },
+                contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    PText(mode.label, PhoneType.caption.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
-                        if (selected) c.onSurface else c.onSurface2, maxLines = 1)
-                }
+                PText(mode.label, PhoneType.caption.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                    if (selected) c.onSurface else c.onSurface2, maxLines = 1)
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    title: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    divider: Boolean = false,
+    end: (@Composable RowScope.() -> Unit)? = null,
+) {
+    PhoneActionRow(enabled, onClick, divider, end) {
+        PText(title, PhoneType.rowTitle, OreachTheme.colors.onSurface,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun PhoneActionRow(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    divider: Boolean,
+    end: (@Composable RowScope.() -> Unit)? = null,
+    title: @Composable () -> Unit,
+) {
+    val c = OreachTheme.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 54.dp)
+            .graphicsLayer(alpha = if (enabled) 1f else .42f)
+            .drawBehind { if (divider) drawRect(c.divider, topLeft = Offset(18.dp.toPx(), 0f), size = Size((size.width - 18.dp.toPx()).coerceAtLeast(0f), 1.dp.toPx())) }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(start = 18.dp, end = 16.dp, top = 11.dp, bottom = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.weight(1f)) { title() }
+        if (end != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), content = end)
     }
 }
 
@@ -158,25 +224,24 @@ private fun StaticSettingRow(
 ) {
     val c = OreachTheme.colors
     Row(
-        Modifier.fillMaxWidth().heightIn(min = if (sub == null) 60.dp else 68.dp)
-            .then(if (divider) Modifier.drawTopDivider() else Modifier)
+        Modifier.fillMaxWidth().heightIn(min = 60.dp)
+            .graphicsLayer(alpha = if (enabled) 1f else .42f)
+            .drawBehind { if (divider) drawRect(c.divider, topLeft = Offset(18.dp.toPx(), 0f), size = Size((size.width - 18.dp.toPx()).coerceAtLeast(0f), 1.dp.toPx())) }
             .padding(start = 18.dp, end = 16.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            PText(title, PhoneType.rowTitle, if (enabled) c.onSurface else c.onSurface3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            PText(title, PhoneType.rowTitle, c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (sub != null) {
                 Spacer(Modifier.height(3.dp))
-                PText(sub, PhoneType.small, c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                PText(sub, PhoneType.small.copy(fontSize = 13.sp, lineHeight = 18.sp), c.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         when {
             end != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), content = end)
-            endText != null -> PText(endText, if (number) PhoneType.mono else PhoneType.label, c.onSurface2,
+            endText != null -> PText(endText, if (number) PhoneType.label.copy(fontFeatureSettings = "tnum") else PhoneType.label, c.onSurface2,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
-
-private fun Modifier.drawTopDivider(): Modifier = this.then(Modifier.padding(top = 1.dp))
