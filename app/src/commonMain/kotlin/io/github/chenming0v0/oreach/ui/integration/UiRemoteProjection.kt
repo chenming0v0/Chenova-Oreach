@@ -153,5 +153,21 @@ internal fun UiSnapshot.remoteStatistics(): RemoteStatistics {
         packetLossPercent = playing?.packetLossPercent, resolution = playing?.resolution,
         transport = playing?.transport?.let { transport ->
             if (transport == "Tailscale") "$transport · ${remoteTailnetPath()?.label ?: "路径待确认"}" else transport
-        })
+        }, negotiatedCodec = media.presentedNegotiatedCodec())
+}
+
+/** 只标注本次已呈现流的协商值；不是实际编码器参数，也不读取可随时修改的下次偏好。 */
+private fun MediaUiState.presentedNegotiatedCodec(): String? {
+    if (!canPresent || stopBusy) return null
+    val auth = authorization ?: return null
+    val currentTarget = target ?: return null
+    val config = streamConfiguration
+    val attempt = config.attempt ?: return null
+    val current = config.currentStream ?: return null
+    if (config.currentStreamRetired || config.currentChange?.pending == true ||
+        config.phase !in setOf(StreamConfigurationPhase.StreamingUnconfirmed, StreamConfigurationPhase.Confirmed) ||
+        attempt.sessionId != auth.sessionId || attempt.authorizationGeneration != auth.generation ||
+        currentTarget.generation != auth.generation || attempt.target != currentTarget ||
+        current.target != currentTarget || current.attempt != attempt || current.streamRevision == 0uL) return null
+    return current.options?.codec?.takeIf { it in setOf("h264", "hevc", "av1") }
 }

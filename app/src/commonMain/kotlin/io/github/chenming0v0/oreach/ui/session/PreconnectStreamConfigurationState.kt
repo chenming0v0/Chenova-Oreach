@@ -53,6 +53,11 @@ internal class PreconnectStreamConfigurationState(
             ?: StreamConfigurationPolicy.validate(value)
     }
 
+    fun codecChoices() = listOf(null, "av1", "hevc", "h264").map { codec ->
+        PreconnectStreamChoice(codec, reason(preference.copy(codec = codec)))
+    }
+    fun saveCodec(codec: String?) = save(preference.copy(codec = codec))
+
     fun fpsChoices() = StreamConfigurationPolicy.framesPerSecond.map { fps ->
         PreconnectStreamChoice(fps, reason(preference.withFps(fps)))
     }

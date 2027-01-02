@@ -9,7 +9,10 @@ static void failed(Client& c,int rc,int stage,const char* detail) noexcept {
     interrupt(c);
 }
 static int video_setup(int format,int width,int height,int fps,void* context,int) {
-    auto& c=*(Client*)context; c.video_setup=true;
+    auto& c=*(Client*)context;
+    // Configure sends exactly one 8-bit format; reject any upstream fallback before decoder setup.
+    if(format!=c.stream.supportedVideoFormats) { failed(c,-3,10,"上游协商格式与请求不一致"); return -3; }
+    c.video_setup=true;
     auto f=OM_INIT(oreach_media_video_format_v1);
     f.codec=(format&VIDEO_FORMAT_MASK_H264)?1:(format&VIDEO_FORMAT_MASK_H265)?2:3;
     c.video_width=width; c.video_height=height;

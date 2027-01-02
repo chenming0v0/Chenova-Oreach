@@ -3,7 +3,7 @@ package io.github.chenming0v0.oreach.ui.session
 
 import androidx.compose.ui.unit.IntOffset
 
-/** 仅放采样结果；null 表示尚无该项测量，不用配置推算。RTT 必须来自当前媒体目标。 */
+/** 采样结果和已呈现会话的协商格式；null 表示尚无证据，不用偏好推算。RTT 必须来自当前媒体目标。 */
 data class RemoteStatistics(
     val framesPerSecond: Float? = null,
     val bitrateMbps: Float? = null,
@@ -12,6 +12,8 @@ data class RemoteStatistics(
     val resolution: String? = null,
     val transport: String? = null,
     val network: String? = null,
+    /** 本次已呈现流的规范 codec token；不是下次连接偏好或编码器观察值。 */
+    val negotiatedCodec: String? = null,
 )
 
 /** 宿主从真实会话和窗口状态回填；输入能力与观看授权由宿主共同裁决。 */
@@ -122,7 +124,12 @@ fun remoteStatisticsLines(info: RemoteSessionInfo, runtime: RemoteRuntimeState, 
     stats.roundTripMs?.let { "$it ms RTT" } ?: "RTT：待测速",
     stats.packetLossPercent?.let { "${remoteDecimal(it)}% loss" } ?: "丢包：待采集",
     stats.resolution ?: "分辨率：待采集",
-) + listOfNotNull(stats.network)
+) + listOfNotNull(when (stats.negotiatedCodec) {
+    "h264" -> "本次协商：H.264"
+    "hevc" -> "本次协商：H.265"
+    "av1" -> "本次协商：AV1"
+    else -> null
+}, stats.network)
 
 internal fun remoteDecimal(value: Float): String {
     val tenths = kotlin.math.round(value * 10).toInt()

@@ -63,6 +63,52 @@ class PreconnectStreamRuntimeTest {
         }
     }
 
+    @Test fun bothModelsKeepAutomaticCodecAfterFirstPlatformRejectionAndReconnect() = runTest {
+        for (desktop in listOf(false, true)) {
+            val h = PreconnectRetryFixture(this, desktop)
+            try {
+                h.ready()
+                val automatic = StreamPreference()
+                assertEquals(automatic, h.config.nextPreference)
+                // 首轮不改帧率或格式：协商解析为 H264 后，平台仍可能拒绝启动。
+                h.startFailure = "unsupported"
+                h.connect(); h.approve(); h.poll()
+                val first = h.starts.single()
+                assertTrue(h.failed())
+                assertEquals("unsupported", h.snapshot.media.notice?.code)
+                assertEquals(StreamConfigurationPhase.Closed, h.config.phase)
+                assertEquals(automatic.copy(codec = "h264"), h.config.submittedPreference)
+                assertEquals(automatic, h.config.nextPreference)
+                assertEquals(automatic, h.config.preferenceFor(h.target.trustKey))
+                assertEquals(listOf(first), h.interrupts)
+                assertEquals(listOf(first), h.releases)
+
+                // 不恢复默认、不重新保存；重连必须继续使用原本的自动偏好。
+                h.startFailure = null
+                h.reconnect(); h.connect()
+                val secondId = assertNotNull(h.snapshot.connection.tailnetSession).sessionId
+                assertNotEquals(first.sessionId, secondId)
+                assertFalse(h.failed())
+                assertEquals(listOf(first), h.starts)
+                assertEquals(automatic, h.config.nextPreference)
+                h.approve(); h.poll()
+                val second = h.starts.last()
+                assertEquals(2, h.starts.size)
+                assertEquals(secondId, second.sessionId)
+                assertTrue(second.generation > first.generation)
+                assertFalse(h.failed())
+                assertNull(h.snapshot.media.notice)
+                assertEquals(MediaPhase.WaitingForFrame, h.snapshot.media.phase)
+                assertEquals(StreamConfigurationPhase.Submitted, h.config.phase)
+                assertEquals(automatic.copy(codec = "h264"), h.config.submittedPreference)
+                assertEquals(automatic, h.config.nextPreference)
+                assertEquals(automatic, h.config.preferenceFor(h.target.trustKey))
+                assertNull(h.config.confirmed)
+                assertFalse(h.snapshot.media.firstFrame)
+            } finally { h.close() }
+        }
+    }
+
     @Test fun bothModelsRequireSecondApprovalAfterCapabilityRejectionAndDefaultRestore() = runTest {
         for (desktop in listOf(false, true)) {
             val h = PreconnectRetryFixture(this, desktop)

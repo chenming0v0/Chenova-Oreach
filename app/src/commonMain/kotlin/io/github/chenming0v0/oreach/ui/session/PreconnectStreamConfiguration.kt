@@ -29,6 +29,11 @@ internal fun PreconnectStreamConfiguration(state: PreconnectStreamConfigurationS
     var custom by remember(state, customBitrate) { mutableStateOf(customBitrate) }
     Column(Modifier.fillMaxWidth().padding(horizontal = if (phone) 12.dp else 22.dp)
         .padding(top = 18.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        BasicText("视频格式", style = type.label.copy(color = c.onSurface))
+        PreconnectChoices(state.codecChoices(), preference.codec, state.canEdit,
+            { codec -> when (codec) { null -> "自动"; "av1" -> "AV1"; "hevc" -> "H.265"; else -> "H.264" } }, state::saveCodec)
+        BasicText("自动依次尝试 AV1、H.265 和 H.264。连接前双方不支持所选格式时，会改用兼容格式。",
+            style = type.caption.copy(color = c.onSurface2))
         BasicText("目标帧率", style = type.label.copy(color = c.onSurface))
         PreconnectChoices(state.fpsChoices(), preference.fps, state.canEdit, { "${it} 帧" }, state::saveFps)
         PreconnectChoices(listOf(PreconnectStreamChoice(false, null), PreconnectStreamChoice(true, null)),
